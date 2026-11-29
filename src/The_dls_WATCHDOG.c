@@ -45,9 +45,10 @@
     g_snprintf( bit->libelle,  sizeof(bit->libelle),  "%s", Json_get_string ( element, "libelle" ) );
     gint restant = Json_get_int ( element, "restant" );                      /* Restauration du décompte sauvegardé par l'API */
     if (restant > 0) bit->top = Agent_get_top ( Agent ) + restant;
+    bit->etat = Json_get_bool ( element, "etat" ); /* Mémoire du front montant */
     plugin->Dls_data_WATCHDOG = g_slist_prepend ( plugin->Dls_data_WATCHDOG, bit );
     Info( __func__, "dls", plugin->tech_id, LOG_INFO,
-          "Create bit DLS_WATCHDOG '%s:%s' (%s), restant=%d", bit->tech_id, bit->acronyme, bit->libelle, restant );
+          "Create bit DLS_WATCHDOG '%s:%s' (%s), restant=%d, etat=%d", bit->tech_id, bit->acronyme, bit->libelle, restant, bit->etat );
   }
 /******************************************************************************************************************************/
 /* Dls_data_WATCHDOG_lookup: Recherche un WATCHDOG dans les plugins DLS                                                       */
@@ -133,7 +134,7 @@
     return(TRUE);
   }
 /******************************************************************************************************************************/
-/* Dls_all_WATCHDOG_to_json: Transforme tous les watchdogs en JSON pour sauvegarde de leur décompte                           */
+/* Dls_all_WATCHDOG_to_json: Transforme tous les watchdogs en JSON pour sauvegarde de leur décompte et de leur etat            */
 /* Entrée: target                                                                                                             */
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/
@@ -146,6 +147,7 @@
        Json_add_string ( element, "tech_id",  bit->tech_id );
        Json_add_string ( element, "acronyme", bit->acronyme );
        Json_add_int    ( element, "restant",  Dls_data_WATCHDOG_get_time ( bit ) );
+       Json_add_bool   ( element, "etat",     bit->etat );
        Json_array_add_element ( RootArray, element );
        liste = g_slist_next(liste);
      }
