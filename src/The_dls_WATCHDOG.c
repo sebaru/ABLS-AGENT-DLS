@@ -72,10 +72,10 @@
     return(NULL);
   }
 /******************************************************************************************************************************/
-/* Dls_data_WATCHDOG_set: Positionne un watchdog en fonction de la valeur en parametre                                        */
-/* Sortie : TRUE sur le boolean est UP                                                                                        */
+/* Dls_data_WATCHDOG_arm: Relance le compte à rebours du watchdog                                                             */
+/* Sortie : Néant                                                                                                             */
 /******************************************************************************************************************************/
- void Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gint consigne )
+ static void Dls_data_WATCHDOG_arm ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gint consigne )
   { if (!bit) return;
     bit->top = Agent_get_top ( Agent ) + consigne;
     Info( __func__, "dls", bit->tech_id, LOG_DEBUG,
@@ -84,6 +84,15 @@
     if (plugin) Dls_Monitor_mark ( plugin, DLS_MONITOR_WATCHDOG, bit );
     else        Dls_Monitor_mark_by_tech_id ( DLS_MONITOR_WATCHDOG, bit->tech_id, bit );
     Agent_vars->audit_bit_interne_par_min++;
+  }
+/******************************************************************************************************************************/
+/* Dls_data_WATCHDOG_set: Positionne un watchdog sur front montant                                                            */
+/* Sortie : Néant                                                                                                             */
+/******************************************************************************************************************************/
+ void Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gboolean new_etat, gint consigne )
+  { if (!bit) return;
+    if (new_etat && bit->etat == FALSE) Dls_data_WATCHDOG_arm ( plugin, bit, consigne );
+    bit->etat = new_etat;
   }
 /******************************************************************************************************************************/
 /* Dls_data_WATCHDOG_get: Remonte l'etat d'un watchdog                                                                        */
@@ -108,19 +117,19 @@
 /******************************************************************************************************************************/
  gboolean Dls_data_WATCHDOG_set_from_thread_watchdog ( JsonNode *request )
   { if (!Json_has_member ( request, "agent_tech_id" ))
-    { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_tech_id" );  return(FALSE); }
-   if (!Json_has_member ( request, "agent_acronyme" ) )
-    { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_acronyme" ); return(FALSE); }
+     { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_tech_id" );  return(FALSE); }
+    if (!Json_has_member ( request, "agent_acronyme" ) )
+     { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_acronyme" ); return(FALSE); }
     if (!Json_has_member ( request, "consigne" ) )
      { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing consigne" );        return(FALSE); }
 
-   gchar *agent_tech_id  = Json_get_string ( request, "agent_tech_id" );
-   gchar *agent_acronyme = Json_get_string ( request, "agent_acronyme" );
+    gchar *agent_tech_id  = Json_get_string ( request, "agent_tech_id" );
+    gchar *agent_acronyme = Json_get_string ( request, "agent_acronyme" );
     gint consigne          = Json_get_int ( request, "consigne" );
     Info( __func__, "mqtt", "local", LOG_INFO, "SET_WATCHDOG for: '%s:%s'=%d",
           agent_tech_id, agent_acronyme, consigne );
-   struct DLS_WATCHDOG *bit = Dls_data_WATCHDOG_lookup ( agent_tech_id, agent_acronyme );
-    if (bit) Dls_data_WATCHDOG_set ( NULL, bit, consigne );
+    struct DLS_WATCHDOG *bit = Dls_data_WATCHDOG_lookup ( agent_tech_id, agent_acronyme );
+    if (bit) Dls_data_WATCHDOG_arm ( NULL, bit, consigne );
     return(TRUE);
   }
 /******************************************************************************************************************************/
