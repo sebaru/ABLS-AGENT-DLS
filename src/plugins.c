@@ -36,11 +36,19 @@
  #include <sys/file.h>                                                                /* Gestion des verrous sur les fichiers */
  #include <sys/wait.h>
  #include <sys/sysinfo.h>
+ #include <errno.h>
 
 /************************************************** Prototypes de fonctions ***************************************************/
  #include "dls.h"
 
  #define FACILITY_PLUGIN "plugin"
+
+ struct DLS_IMPORT_TASK
+  { gchar *tech_id;
+    gboolean reload;
+  };
+
+ static GMutex import_locks[64];
 
 /******************************************************************************************************************************/
 /* Dls_get_plugin_by_tech_id: Recupere le plugin depuis son tech_id                                                           */
@@ -117,24 +125,36 @@
 
     Info( __func__, FACILITY_PLUGIN, tech_id, LOG_NOTICE, "Saving '%s' to disk started", tech_id );
     g_snprintf( source_file, sizeof(source_file), "%s.c", tech_id );
-    unlink(source_file);
     gint id_fichier = open( source_file, O_WRONLY | O_CREAT, S_IRUSR | S_IWUSR );
     if (id_fichier<0 || lockf( id_fichier, F_TLOCK, 0 ) )
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_WARNING, "Open file '%s' for write failed (%s)",
              source_file, strerror(errno) );
-       close(id_fichier);
+       if (id_fichier >= 0) close(id_fichier);
+       return(FALSE);
+     }
+    if (ftruncate ( id_fichier, 0 ) != 0)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Truncate file '%s' failed (%s)", source_file, strerror(errno) );
+       close ( id_fichier );
        return(FALSE);
      }
 
-    gint taille_codec = strlen(codec);
-    gint retour_write = write( id_fichier, codec, taille_codec );
-    close(id_fichier);
-    if (retour_write<0)
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Write %d bytes to file '%s' failed (%s)",
-             taille_codec, source_file, strerror(errno) );
+    gsize taille_codec = strlen(codec), written = 0;
+    while (written < taille_codec)
+     { ssize_t count = write ( id_fichier, codec + written, taille_codec - written );
+       if (count < 0 && errno == EINTR) continue;
+       if (count <= 0)
+        { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Write to file '%s' failed (%s)",
+                source_file, count < 0 ? strerror(errno) : "short write" );
+          close ( id_fichier );
+          return(FALSE);
+        }
+       written += count;
+     }
+    if (close ( id_fichier ) != 0)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Close file '%s' failed (%s)", source_file, strerror(errno) );
        return(FALSE);
      }
-    Info( __func__, FACILITY_PLUGIN, tech_id, LOG_DEBUG, "Write %d bytes to file '%s' OK.", taille_codec, source_file );
+    Info( __func__, FACILITY_PLUGIN, tech_id, LOG_DEBUG, "Write %zu bytes to file '%s' OK.", taille_codec, source_file );
     return(TRUE);
   }
 /******************************************************************************************************************************/
@@ -171,7 +191,13 @@
 
     Info( __func__, FACILITY_PLUGIN, tech_id, LOG_DEBUG, "Waiting for gcc to finish pid %d", pidgcc );
     gint wcode;
-    waitpid(pidgcc, &wcode, 0 );
+    pid_t waited;
+    do { waited = waitpid ( pidgcc, &wcode, 0 ); } while (waited < 0 && errno == EINTR);
+    if (waited < 0)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Waiting for gcc failed: %s", strerror(errno) );
+       Agent_status_pop ( Agent, status_handle );
+       return(FALSE);
+     }
     gint gcc_return_code = (WIFEXITED(wcode) ? WEXITSTATUS(wcode) : -1);
     Info( __func__, FACILITY_PLUGIN, tech_id, LOG_DEBUG, "gcc pid %d is down with return code %d", pidgcc, gcc_return_code );
     if (gcc_return_code != 0)
@@ -205,6 +231,15 @@
     plugin->handle = dlopen( nom_fichier, RTLD_LOCAL | RTLD_NOW );                          /* Ouverture du fichier librairie */
     if (!plugin->handle)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s': dlopen failed (%s)", plugin->tech_id, dlerror() );
+       return(FALSE);
+     }
+
+    guint (*abi_version)(void) = dlsym ( plugin->handle, "abi_version" );
+    if (!abi_version || abi_version() != DLS_ABI_VERSION)
+     { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING,
+             "'%s': plugin DLS ABI is missing or incompatible (agent ABI %d)", plugin->tech_id, DLS_ABI_VERSION );
+       dlclose ( plugin->handle );
+       plugin->handle = NULL;
        return(FALSE);
      }
 
@@ -318,43 +353,54 @@
 /* Sortie: Néant                                                                                                              */
 /******************************************************************************************************************************/
  void Dls_Importer_un_plugin ( gpointer data, gpointer user_data )
-  { gchar tech_id[DLS_NBR_CARAC_TECHID];
-    g_strlcpy(tech_id, (gchar *)data, sizeof(tech_id));
-    g_free(data);
-    Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Importing plugin '%s'", tech_id );
-                                                                                 /* Récupère les metadata du plugin à charger */
-    JsonNode *api_result = Http_Get_from_global_API ( Agent, "/run/dls/load", "tech_id=%s", tech_id );
-    if (api_result == NULL || Json_get_int ( api_result, "http_code" ) != 200)
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API Error.", tech_id );
-       return;
-     }
-
+  { struct DLS_IMPORT_TASK *task = data;
+    gchar *tech_id = task->tech_id;
     gchar nom_fichier[60];
     g_snprintf( nom_fichier, sizeof(nom_fichier), "libdls-%s.so", tech_id );
-    if (g_file_test(nom_fichier, G_FILE_TEST_IS_REGULAR ))
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Plugin '%s' already exists on disk. Loading.", tech_id ); }
-    else if ( !Json_has_member ( api_result, "codec" ) )
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Missing CodeC from API. Dropping.", tech_id );
-       Json_unref(api_result);
-       return;
-     }
-    else
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Plugin '%s' needs to be compiled.", tech_id );
-       Dls_Save_CodeC_to_disk ( tech_id, Json_get_string ( api_result, "codec" ) );
-       Dls_Compiler_source_dls ( tech_id );
-     }
+    JsonNode *request = NULL, *api_result = NULL;
+    GMutex *lock = &import_locks[g_str_hash ( tech_id ) % G_N_ELEMENTS ( import_locks )];
+    g_mutex_lock ( lock );
 
-    struct DLS_PLUGIN *plugin = g_try_malloc0 ( sizeof (struct DLS_PLUGIN) );
-    if (!plugin)                                                                                /* Peuplement de la structure */
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s' Memory error", tech_id );
-       Json_unref(api_result);
-       return;
+    struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
+    if (task->reload)
+     { if (plugin) Dls_Decharger_un_plugin ( tech_id );
+       if (g_unlink ( nom_fichier ) && errno != ENOENT)
+        { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Cannot remove old plugin: %s", tech_id, strerror(errno) ); goto end; }
      }
+    else if (plugin) goto end;
 
-    g_snprintf ( plugin->tech_id,   sizeof(plugin->tech_id),   "%s", tech_id );
-    g_snprintf ( plugin->name,      sizeof(plugin->name),      "%s", Json_get_string ( api_result, "name" ) );
-    g_snprintf ( plugin->shortname, sizeof(plugin->shortname), "%s", Json_get_string ( api_result, "shortname" ) );
+    Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Importing plugin '%s'", tech_id );
+    request = Json_create();
+    if (!request)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id ); goto end; }
+    Json_add_string ( request, "tech_id", tech_id );
+    Json_add_int ( request, "dls_abi_version", DLS_ABI_VERSION );
+
+    api_result = Http_Post_to_global_API ( Agent, "/run/dls/load", request );
+    if (!api_result || Json_get_int ( api_result, "http_code" ) != 200)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API load failed", tech_id ); goto end; }
+    if (!Json_has_member ( api_result, "dls_abi_version" ) ||
+        Json_get_int ( api_result, "dls_abi_version" ) != DLS_ABI_VERSION)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API and agent DLS ABI differ (agent ABI %d)",
+             tech_id, DLS_ABI_VERSION ); goto end; }
+    if (!Json_get_string ( api_result, "name" ) || !Json_get_string ( api_result, "shortname" ) ||
+        !Json_get_array ( api_result, "agent_tech_ids" ))
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Incomplete plugin metadata", tech_id ); goto end; }
+
+    if (!g_file_test ( nom_fichier, G_FILE_TEST_IS_REGULAR ))
+     { gchar *codec = Json_get_string ( api_result, "codec" );
+       if (!codec || !*codec || !Dls_Save_CodeC_to_disk ( tech_id, codec ) || !Dls_Compiler_source_dls ( tech_id ))
+        goto failed;
+     }
+    plugin = g_try_malloc0 ( sizeof (struct DLS_PLUGIN) );
+    if (!plugin)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id ); goto end; }
+    g_strlcpy ( plugin->tech_id, tech_id, sizeof(plugin->tech_id) );
+    g_strlcpy ( plugin->name, Json_get_string ( api_result, "name" ), sizeof(plugin->name) );
+    g_strlcpy ( plugin->shortname, Json_get_string ( api_result, "shortname" ), sizeof(plugin->shortname) );
     plugin->enable = Json_get_bool ( api_result, "enable" );
+    if (!Dls_Dlopen_plugin ( plugin ))
+     { g_free ( plugin ); goto failed; }
 
 /********************************* Chargement des nouveaux CI *****************************************************************/
     Json_foreach_array_element ( api_result, "mnemos_CI", Dls_data_CI_create_by_array, plugin );
@@ -371,9 +417,6 @@
     Json_foreach_array_element ( api_result, "mnemos_WATCHDOG", Dls_data_WATCHDOG_create_by_array, plugin );
     Json_foreach_array_element ( api_result, "mnemos_TEMPO", Dls_data_TEMPO_create_by_array, plugin );
     Json_foreach_array_element ( api_result, "mnemos_HORLOGE", Dls_data_HORLOGE_create_by_array, plugin );
-
-    if (Dls_Dlopen_plugin ( plugin ) == FALSE)               /* DlOpen before remap (sinon on mappe pas la bonne zone mémoire */
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s' Error when dlopening", tech_id ); }
 
 /******************************************* Calcul des agent_tech_ids de dependances *****************************************/
     if (plugin->Agent_tech_ids) { g_slist_free_full ( plugin->Agent_tech_ids, (GDestroyNotify) g_free ); plugin->Agent_tech_ids = NULL; }
@@ -395,8 +438,38 @@
 
     Dls_plugins_remap_all_alias();                                             /* Remap de tous les alias de tous les plugins */
     if (plugin->init) plugin->init(plugin);                                            /* Appel de la fonction Init du plugin */
+    goto end;
 
-    Json_unref(api_result);
+failed:
+    if (task->reload)                                       /* Ne pas boucler sur le RELOAD publié par l'API après compilation */
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Cannot load plugin on MQTT reload", tech_id ); }
+    else
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_NOTICE, "'%s': Requesting DLS regeneration", tech_id );
+       JsonNode *result = Http_Post_to_global_API ( Agent, "/run/dls/compil", request );
+       if (!result || Json_get_int ( result, "http_code" ) != 200)
+        { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': DLS regeneration failed", tech_id ); }
+       else Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "'%s': DLS compilation queued; waiting for MQTT reload", tech_id );
+       if (result) Json_unref ( result );
+     }
+end:
+    if (api_result) Json_unref(api_result);
+    if (request) Json_unref(request);
+    g_mutex_unlock ( lock );
+    g_free ( task->tech_id );
+    g_free ( task );
+  }
+/******************************************************************************************************************************/
+ static void Dls_queue_import ( gchar *tech_id, gboolean reload )
+  { if (!tech_id || !String_is_valid_tech_id ( tech_id ) || strlen ( tech_id ) >= DLS_NBR_CARAC_TECHID)
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Invalid plugin tech_id" ); return; }
+    struct DLS_IMPORT_TASK *task = g_new ( struct DLS_IMPORT_TASK, 1 );
+    task->tech_id = g_ascii_strup ( tech_id, -1 );
+    task->reload = reload;
+    if (!Run_thread_pool_push ( Agent_vars->Thread_import_plugin_pool, task ))
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Unable to queue plugin import", tech_id );
+       g_free ( task->tech_id );
+       g_free ( task );
+     }
   }
 /******************************************************************************************************************************/
 /* Dls_Reload_un_plugin: Wipe un .so et recharge completement un plugin                                                       */
@@ -405,11 +478,7 @@
 /******************************************************************************************************************************/
  void Dls_Reload_un_plugin ( gchar *tech_id )
   { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Starting reload of plugin '%s'", tech_id );
-    Dls_Decharger_un_plugin( tech_id );                                                 /* d'abord on le libère de la mémoire */
-    gchar nom_fichier[60];
-    g_snprintf( nom_fichier, sizeof(nom_fichier), "libdls-%s.so", tech_id );
-    g_unlink(nom_fichier);                                                                         /* puis on supprime le .so */
-    g_thread_pool_push( Agent_vars->Thread_import_plugin_pool, g_strdup(tech_id), NULL );
+    Dls_queue_import ( tech_id, TRUE );
   }
 /******************************************************************************************************************************/
 /* Dls_Reload_un_plugin_by_array: Import un DLS par array                                                                     */
@@ -417,7 +486,7 @@
 /* Sortie: Néant                                                                                                              */
 /******************************************************************************************************************************/
  static void Dls_Importer_un_plugin_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer user_data )
-  { g_thread_pool_push( Agent_vars->Thread_import_plugin_pool, g_strdup(Json_get_string ( element, "tech_id" )), NULL ); }
+  { Dls_queue_import ( Json_get_string ( element, "tech_id" ), FALSE ); }
 /******************************************************************************************************************************/
 /* Dls_Importer_plugins: Importe tous les plugins depuis l'API                                                                */
 /* Entrée: Rien                                                                                                               */

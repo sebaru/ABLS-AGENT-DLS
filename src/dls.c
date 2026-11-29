@@ -41,13 +41,8 @@
     g_rw_lock_init ( &Agent_vars->Liste_DO_synchro );
     g_rw_lock_init ( &Agent_vars->Liste_AO_synchro );
 
-    GError *error = NULL;
-    Agent_vars->Thread_import_plugin_pool = g_thread_pool_new( Dls_Importer_un_plugin, NULL, g_get_num_processors(), TRUE, &error);
-    if (error != NULL)
-     { Info( __func__, "dls", NULL, LOG_ERR, "Thread_import_plugin_pool failed: %s", error->message );
-       g_error_free(error);
-     }
-    g_thread_pool_set_max_unused_threads ( 1 );
+    Agent_vars->Thread_import_plugin_pool = Run_thread_pool_init ( "dls_import_plugin", Dls_Importer_un_plugin, NULL,
+                                                                    g_get_num_processors(), 0 );
 
     gpointer status = Agent_status_push ( Agent, "Loading mappings..." );
     MAP_Init();
@@ -75,7 +70,10 @@
 /* Sortie: rien                                                                                                               */
 /******************************************************************************************************************************/
  void Dls_end ( void )
-  { g_thread_pool_free (Agent_vars->Thread_import_plugin_pool, FALSE, TRUE);
+  { if (Agent_vars->Thread_import_plugin_pool)
+     { Run_thread_pool_end ( Agent_vars->Thread_import_plugin_pool, TRUE );
+       Agent_vars->Thread_import_plugin_pool = NULL;
+     }
     Dls_Decharger_plugins();
 
     g_rw_lock_clear ( &Agent_vars->Dls_plugins_lock );

@@ -86,6 +86,23 @@ target_link_libraries(abls-agent-dls PRIVATE
   ${ABLS_AGENT_LIBS_LIBRARIES}
 )
 
+include(CTest)
+if(BUILD_TESTING)
+  add_executable(test-plugin-abi tests/test-plugin-abi.c)
+  target_include_directories(test-plugin-abi PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${GLIB_INCLUDE_DIRS}
+    ${JSON_GLIB_INCLUDE_DIRS}
+    ${ABLS_LIBS_INCLUDE_DIRS}
+    ${ABLS_AGENT_LIBS_INCLUDE_DIRS}
+  )
+  target_compile_options(test-plugin-abi PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(test-plugin-abi PRIVATE -Wl,--gc-sections)
+  target_link_libraries(test-plugin-abi PRIVATE
+    ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES} ${CMAKE_DL_LIBS})
+  add_test(NAME plugin-abi COMMAND test-plugin-abi)
+endif()
+
 install(TARGETS abls-agent-dls
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR} COMPONENT runtime
 )
