@@ -87,13 +87,30 @@
     Agent_vars->audit_bit_interne_par_min++;
   }
 /******************************************************************************************************************************/
-/* Dls_data_WATCHDOG_set: Positionne un watchdog sur front montant                                                            */
+/* Dls_data_WATCHDOG_set: Accumule une demande de watchdog pour le cycle DLS                                                  */
 /* Sortie : Néant                                                                                                             */
 /******************************************************************************************************************************/
  void Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gboolean new_etat, gint consigne )
   { if (!bit) return;
-    if (new_etat && bit->etat == FALSE) Dls_data_WATCHDOG_arm ( plugin, bit, consigne );
-    bit->etat = new_etat;
+    if (new_etat)
+     { bit->next_etat = TRUE;
+       bit->next_consigne = consigne;
+     }
+  }
+/******************************************************************************************************************************/
+/* Dls_data_WATCHDOG_apply: Applique les demandes accumulées sur les watchdogs du plugin, en fin de cycle DLS                 */
+/* Sortie : Néant                                                                                                             */
+/******************************************************************************************************************************/
+ void Dls_data_WATCHDOG_apply ( struct DLS_PLUGIN *plugin )
+  { if (!plugin) return;
+    GSList *liste = plugin->Dls_data_WATCHDOG;
+    while ( liste )
+     { struct DLS_WATCHDOG *bit = liste->data;
+       if (bit->next_etat && !bit->etat) Dls_data_WATCHDOG_arm ( plugin, bit, bit->next_consigne );
+       bit->etat      = bit->next_etat;
+       bit->next_etat = FALSE;
+       liste = g_slist_next(liste);
+     }
   }
 /******************************************************************************************************************************/
 /* Dls_data_WATCHDOG_get: Remonte l'etat d'un watchdog                                                                        */

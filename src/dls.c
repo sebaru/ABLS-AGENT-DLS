@@ -517,6 +517,7 @@
      }
     Dls_data_MESSAGE_apply ( plugin );                                             /* Application des nouveaux etats messages */
     Dls_data_VISUEL_apply ( plugin );                                               /* Application des nouveaux etats visuels */
+    Dls_data_WATCHDOG_apply ( plugin );
     Dls_data_STATUS_send_to_api ( plugin );                                      /* Envoi de l'etat des bits internes a l'API */
     plugin->restart = FALSE;
     gettimeofday( &tv_apres, NULL );

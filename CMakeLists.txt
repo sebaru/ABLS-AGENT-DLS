@@ -101,6 +101,23 @@ if(BUILD_TESTING)
   target_link_libraries(test-plugin-abi PRIVATE
     ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES} ${CMAKE_DL_LIBS})
   add_test(NAME plugin-abi COMMAND test-plugin-abi)
+
+  add_executable(test-watchdog-apply
+    tests/test-watchdog-apply.c
+    src/The_dls_WATCHDOG.c
+  )
+  target_include_directories(test-watchdog-apply PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${GLIB_INCLUDE_DIRS}
+    ${JSON_GLIB_INCLUDE_DIRS}
+    ${ABLS_LIBS_INCLUDE_DIRS}
+    ${ABLS_AGENT_LIBS_INCLUDE_DIRS}
+  )
+  target_compile_options(test-watchdog-apply PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(test-watchdog-apply PRIVATE -Wl,--gc-sections)
+  target_link_libraries(test-watchdog-apply PRIVATE
+    ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES} ${ABLS_AGENT_LIBS_LIBRARIES})
+  add_test(NAME watchdog-apply COMMAND test-watchdog-apply)
 endif()
 
 install(TARGETS abls-agent-dls
