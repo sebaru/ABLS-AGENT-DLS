@@ -30,6 +30,27 @@ Publish to `<domain_uuid>/DLS/RELOAD/<tech_id>` to reload a plugin. The target
 comes from the topic; no payload is required and a payload `tech_id` is ignored.
 Empty targets and extra topic levels are rejected.
 
+Initial imports and MQTT reloads use the same local `Run_thread_pool` queue,
+which the agent drains before unloading plugins at shutdown.
+Deploy with an `abls-libs` version where `Run_thread_pool_push` returns `FALSE`
+only when the task was not queued: the agent frees rejected tasks.
+
+The API translator, running agent and compiled plugin must use the same
+`DLS_ABI_VERSION`. During initial loading, the agent can request regeneration
+for an old or incompatible plugin. Every successful API compilation publishes
+the same MQTT reload, whether requested by a user or an agent. The agent
+rebuilds the plugin locally on that notification and checks its ABI before
+activation. A failed MQTT reload does not request another API compilation.
+An API/agent mismatch or an unavailable API prevents loading; cached metadata
+is not used for this check.
+
+The API's `Include/Dls.h` and this project's `include/dls_plugin.h` must be
+updated together when the generated-code/runtime interface changes. Update the
+ABI for incompatible structure layouts, function signatures or execution
+conventions. A generator fix that does not change the ABI requires an explicit
+plugin recompilation if existing plugins must receive it. Deploy the matching
+agent executable and installed plugin header together.
+
 Deploy the API and DLS agent together when migrating from the old
 `<domain_uuid>/DLS/RELOAD` topic, which is no longer supported.
 

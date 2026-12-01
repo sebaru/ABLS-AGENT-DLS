@@ -1,0 +1,189 @@
+#include "../src/plugins.c"
+
+struct ABLS_AGENT *Agent;
+struct DLS_VARS *Agent_vars;
+static gint api_abi;
+static guint load_requests;
+static guint regeneration_requests;
+static gboolean regeneration_succeeds;
+static gboolean rebuilt_is_compatible;
+static gboolean regenerated;
+
+void Info ( const gchar *function, const gchar *facility, const gchar *prefixe, guint priority,
+            const gchar *format, ... )
+  { (void)function; (void)facility; (void)prefixe; (void)priority; (void)format; }
+
+gpointer Agent_status_push ( struct ABLS_AGENT *agent, gchar *format, ... )
+  { (void)agent; (void)format; return NULL; }
+void Agent_status_pop ( struct ABLS_AGENT *agent, gpointer handle )
+  { (void)agent; (void)handle; }
+guint Agent_get_top ( struct ABLS_AGENT *agent )
+  { (void)agent; return 0; }
+
+JsonNode *Http_Post_to_global_API ( struct ABLS_AGENT *agent, gchar *uri, JsonNode *payload )
+  { (void)agent;
+    g_assert_cmpint ( Json_get_int ( payload, "dls_abi_version" ), ==, DLS_ABI_VERSION );
+    JsonNode *result = Json_create();
+    if (!strcmp ( uri, "/run/dls/compil" ))
+     { regeneration_requests++;
+       Json_add_int ( result, "http_code", regeneration_succeeds ? 200 : 500 );
+       regenerated = regeneration_succeeds;
+       return result;
+     }
+    g_assert_cmpstr ( uri, ==, "/run/dls/load" );
+    load_requests++;
+    Json_add_int ( result, "http_code", api_abi < 0 ? 0 : 200 );
+    Json_add_int ( result, "dls_abi_version", api_abi );
+    Json_add_string ( result, "name", "test" );
+    Json_add_string ( result, "shortname", "test" );
+    Json_add_bool ( result, "enable", TRUE );
+    Json_add_array ( result, "agent_tech_ids" );
+    gchar *codec = g_strdup_printf (
+        "unsigned int abi_version(void) { return %d; }\n"
+        "char *version(void) { return \"test\"; }\n"
+        "void remap_all_alias(void *p) { (void)p; }\n"
+        "void Init(void *p) { (void)p; }\n"
+        "void Go(void *p) { (void)p; }\n",
+        regenerated && rebuilt_is_compatible ? DLS_ABI_VERSION : DLS_ABI_VERSION + 1 );
+    Json_add_string ( result, "codec", codec );
+    g_free ( codec );
+    return result;
+  }
+
+#define STUB_CREATE(type) \
+  void Dls_data_##type##_create_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer data ) \
+   { (void)array; (void)index; (void)element; (void)data; }
+STUB_CREATE(CI) STUB_CREATE(CH) STUB_CREATE(REGISTRE) STUB_CREATE(AI)
+STUB_CREATE(DI) STUB_CREATE(DO) STUB_CREATE(AO) STUB_CREATE(MONO)
+STUB_CREATE(BI) STUB_CREATE(VISUEL) STUB_CREATE(MESSAGE) STUB_CREATE(WATCHDOG)
+STUB_CREATE(TEMPO) STUB_CREATE(HORLOGE)
+#undef STUB_CREATE
+
+#define STUB_LOOKUP(type) \
+  struct DLS_##type *Dls_data_##type##_lookup ( gchar *tech_id, gchar *acronyme ) \
+   { (void)tech_id; (void)acronyme; return NULL; }
+STUB_LOOKUP(BI) STUB_LOOKUP(MONO) STUB_LOOKUP(AI) STUB_LOOKUP(DI)
+STUB_LOOKUP(MESSAGE) STUB_LOOKUP(WATCHDOG)
+#undef STUB_LOOKUP
+
+void Dls_Monitor_stop ( struct DLS_PLUGIN *plugin )
+  { (void)plugin; }
+void Dls_Monitor_clear ( struct DLS_PLUGIN *plugin, gpointer data )
+  { (void)plugin; (void)data; }
+void Dls_Save_Data_to_API ( struct DLS_PLUGIN *plugin )
+  { (void)plugin; }
+void Dls_data_MESSAGE_free_all ( struct DLS_PLUGIN *plugin )
+  { (void)plugin; }
+
+static void build_plugin ( const gchar *tech_id, const gchar *abi_function )
+  { gchar *source = g_strdup_printf (
+        "%s\n"
+        "char *version(void) { return \"test\"; }\n"
+        "void remap_all_alias(void *p) { (void)p; }\n"
+        "void Init(void *p) { (void)p; }\n"
+        "void Go(void *p) { (void)p; }\n", abi_function );
+    gchar *source_file = g_strdup_printf ( "%s.c", tech_id );
+    gchar *target_file = g_strdup_printf ( "libdls-%s.so", tech_id );
+    GError *error = NULL;
+    g_assert_true ( g_file_set_contents ( source_file, source, -1, &error ) );
+    g_assert_no_error ( error );
+
+    gchar *argv[] = { "gcc", "-shared", "-fPIC", source_file, "-o", target_file, NULL };
+    gint status;
+    g_assert_true ( g_spawn_sync ( NULL, argv, NULL, G_SPAWN_SEARCH_PATH, NULL, NULL, NULL, NULL, &status, &error ) );
+    g_assert_no_error ( error );
+    g_assert_true ( g_spawn_check_wait_status ( status, &error ) );
+    g_assert_no_error ( error );
+
+    g_assert_cmpint ( g_unlink ( source_file ), ==, 0 );
+    g_free ( source );
+    g_free ( source_file );
+    g_free ( target_file );
+  }
+
+static void check_plugin ( const gchar *tech_id, const gchar *abi_function, gboolean expected )
+  { build_plugin ( tech_id, abi_function );
+    struct DLS_PLUGIN plugin = {0};
+    g_strlcpy ( plugin.tech_id, tech_id, sizeof(plugin.tech_id) );
+    g_assert_cmpint ( Dls_Dlopen_plugin ( &plugin ), ==, expected );
+    if (expected)
+     { g_assert_nonnull ( plugin.handle );
+       g_assert_nonnull ( plugin.go );
+       g_assert_cmpint ( dlclose ( plugin.handle ), ==, 0 );
+     }
+    else g_assert_null ( plugin.handle );
+    gchar *target_file = g_strdup_printf ( "libdls-%s.so", tech_id );
+    g_assert_cmpint ( g_unlink ( target_file ), ==, 0 );
+    g_free ( target_file );
+  }
+
+static void run_import_task ( struct DLS_VARS *vars, gboolean reload )
+  { vars->Thread_import_plugin_pool = Run_thread_pool_init ( "test_dls_import", Dls_Importer_un_plugin, NULL, 1, 0 );
+    g_assert_nonnull ( vars->Thread_import_plugin_pool );
+    Dls_queue_import ( "TEST", reload );
+    Run_thread_pool_end ( vars->Thread_import_plugin_pool, TRUE );
+    vars->Thread_import_plugin_pool = NULL;
+  }
+
+static void check_import ( gint expected_api_abi, gboolean succeeds, gboolean compatible, guint expected_requests,
+                           gboolean loaded )
+  { struct DLS_VARS vars = {0};
+    Agent_vars = &vars;
+    g_rw_lock_init ( &vars.Dls_plugins_lock );
+    api_abi = expected_api_abi;
+    load_requests = 0;
+    regeneration_requests = 0;
+    regeneration_succeeds = succeeds;
+    rebuilt_is_compatible = compatible;
+    regenerated = FALSE;
+
+    run_import_task ( &vars, FALSE );
+    g_assert_cmpuint ( load_requests, ==, 1 );
+    g_assert_cmpuint ( regeneration_requests, ==, expected_requests );
+    if (expected_requests && succeeds)
+     { g_assert_null ( vars.Dls_plugins );                         /* HTTP 200 ne doit pas charger le plugin. */
+       run_import_task ( &vars, TRUE );
+       g_assert_cmpuint ( load_requests, ==, 2 );
+       g_assert_cmpuint ( regeneration_requests, ==, expected_requests );
+     }
+    g_assert_cmpint ( vars.Dls_plugins != NULL, ==, loaded );
+    if (loaded) Dls_Decharger_un_plugin ( "TEST" );
+    if (g_file_test ( "TEST.c", G_FILE_TEST_EXISTS )) g_assert_cmpint ( g_unlink ( "TEST.c" ), ==, 0 );
+    if (g_file_test ( "libdls-TEST.so", G_FILE_TEST_EXISTS )) g_assert_cmpint ( g_unlink ( "libdls-TEST.so" ), ==, 0 );
+    g_rw_lock_clear ( &vars.Dls_plugins_lock );
+  }
+
+int main ( void )
+  { GError *error = NULL;
+    gchar *original_dir = g_get_current_dir();
+    gchar *test_dir = g_dir_make_tmp ( "dls-abi-test-XXXXXX", &error );
+    g_assert_no_error ( error );
+    g_assert_nonnull ( test_dir );
+    g_assert_cmpint ( g_chdir ( test_dir ), ==, 0 );
+
+    gchar *matching = g_strdup_printf ( "unsigned int abi_version(void) { return %d; }", DLS_ABI_VERSION );
+    gchar *mismatching = g_strdup_printf ( "unsigned int abi_version(void) { return %d; }", DLS_ABI_VERSION + 1 );
+    check_plugin ( "MATCH", matching, TRUE );
+    check_plugin ( "OLD", "", FALSE );
+    check_plugin ( "WRONG", mismatching, FALSE );
+    build_plugin ( "TEST", matching );
+    check_import ( DLS_ABI_VERSION, TRUE, TRUE, 0, TRUE );
+    build_plugin ( "TEST", matching );
+    check_import ( DLS_ABI_VERSION + 1, TRUE, TRUE, 0, FALSE );
+    build_plugin ( "TEST", matching );
+    check_import ( -1, TRUE, TRUE, 0, FALSE );
+    build_plugin ( "TEST", "" );
+    check_import ( DLS_ABI_VERSION, TRUE, TRUE, 1, TRUE );
+    g_free ( matching );
+    g_free ( mismatching );
+
+    check_import ( DLS_ABI_VERSION, TRUE, TRUE, 1, TRUE );
+    check_import ( DLS_ABI_VERSION, FALSE, TRUE, 1, FALSE );
+    check_import ( DLS_ABI_VERSION, TRUE, FALSE, 1, FALSE );
+
+    g_assert_cmpint ( g_chdir ( original_dir ), ==, 0 );
+    g_assert_cmpint ( g_rmdir ( test_dir ), ==, 0 );
+    g_free ( test_dir );
+    g_free ( original_dir );
+    return 0;
+  }

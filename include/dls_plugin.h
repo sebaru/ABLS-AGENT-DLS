@@ -32,6 +32,9 @@
  #include <glib.h>
  #include <json-glib/json-glib.h>
 
+ /* Must match the DLS ABI targeted by the API translator. */
+ #define DLS_ABI_VERSION 2
+
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
  #define DLS_NBR_CARAC_UNITE      32
@@ -89,6 +92,9 @@
     gchar   acronyme[DLS_NBR_CARAC_ACRONYME];
     gchar   libelle[DLS_NBR_CARAC_LIBELLE];                                                                                     /* Km, h, ° ... */
     guint   top;
+    gboolean etat;
+    gboolean next_etat;
+    gint next_consigne;
   };
 
  struct DLS_HORLOGE
@@ -306,7 +312,7 @@
  extern struct DLS_WATCHDOG *Dls_data_WATCHDOG_lookup ( gchar *tech_id, gchar *acronyme );
  extern gboolean Dls_data_WATCHDOG_get ( struct DLS_WATCHDOG *bit );
  extern gint     Dls_data_WATCHDOG_get_time ( struct DLS_WATCHDOG *bit );
- extern void     Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gint consigne );
+ extern void     Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gboolean new_etat, gint consigne );
 
  extern void Dls_data_set_bus ( struct DLS_PLUGIN *plugin, gchar *agent_tech_id, gchar *commande );
 

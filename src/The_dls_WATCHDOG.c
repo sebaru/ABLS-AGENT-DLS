@@ -45,9 +45,10 @@
     g_snprintf( bit->libelle,  sizeof(bit->libelle),  "%s", Json_get_string ( element, "libelle" ) );
     gint restant = Json_get_int ( element, "restant" );                      /* Restauration du décompte sauvegardé par l'API */
     if (restant > 0) bit->top = Agent_get_top ( Agent ) + restant;
+    bit->etat = Json_get_bool ( element, "etat" ); /* Mémoire du front montant */
     plugin->Dls_data_WATCHDOG = g_slist_prepend ( plugin->Dls_data_WATCHDOG, bit );
     Info( __func__, "dls", plugin->tech_id, LOG_INFO,
-          "Create bit DLS_WATCHDOG '%s:%s' (%s), restant=%d", bit->tech_id, bit->acronyme, bit->libelle, restant );
+          "Create bit DLS_WATCHDOG '%s:%s' (%s), restant=%d, etat=%d", bit->tech_id, bit->acronyme, bit->libelle, restant, bit->etat );
   }
 /******************************************************************************************************************************/
 /* Dls_data_WATCHDOG_lookup: Recherche un WATCHDOG dans les plugins DLS                                                       */
@@ -72,10 +73,10 @@
     return(NULL);
   }
 /******************************************************************************************************************************/
-/* Dls_data_WATCHDOG_set: Positionne un watchdog en fonction de la valeur en parametre                                        */
-/* Sortie : TRUE sur le boolean est UP                                                                                        */
+/* Dls_data_WATCHDOG_arm: Relance le compte à rebours du watchdog                                                             */
+/* Sortie : Néant                                                                                                             */
 /******************************************************************************************************************************/
- void Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gint consigne )
+ static void Dls_data_WATCHDOG_arm ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gint consigne )
   { if (!bit) return;
     bit->top = Agent_get_top ( Agent ) + consigne;
     Info( __func__, "dls", bit->tech_id, LOG_DEBUG,
@@ -84,6 +85,32 @@
     if (plugin) Dls_Monitor_mark ( plugin, DLS_MONITOR_WATCHDOG, bit );
     else        Dls_Monitor_mark_by_tech_id ( DLS_MONITOR_WATCHDOG, bit->tech_id, bit );
     Agent_vars->audit_bit_interne_par_min++;
+  }
+/******************************************************************************************************************************/
+/* Dls_data_WATCHDOG_set: Accumule une demande de watchdog pour le cycle DLS                                                  */
+/* Sortie : Néant                                                                                                             */
+/******************************************************************************************************************************/
+ void Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gboolean new_etat, gint consigne )
+  { if (!bit) return;
+    if (new_etat)
+     { bit->next_etat = TRUE;
+       bit->next_consigne = consigne;
+     }
+  }
+/******************************************************************************************************************************/
+/* Dls_data_WATCHDOG_apply: Applique les demandes accumulées sur les watchdogs du plugin, en fin de cycle DLS                 */
+/* Sortie : Néant                                                                                                             */
+/******************************************************************************************************************************/
+ void Dls_data_WATCHDOG_apply ( struct DLS_PLUGIN *plugin )
+  { if (!plugin) return;
+    GSList *liste = plugin->Dls_data_WATCHDOG;
+    while ( liste )
+     { struct DLS_WATCHDOG *bit = liste->data;
+       if (bit->next_etat && !bit->etat) Dls_data_WATCHDOG_arm ( plugin, bit, bit->next_consigne );
+       bit->etat      = bit->next_etat;
+       bit->next_etat = FALSE;
+       liste = g_slist_next(liste);
+     }
   }
 /******************************************************************************************************************************/
 /* Dls_data_WATCHDOG_get: Remonte l'etat d'un watchdog                                                                        */
@@ -108,23 +135,23 @@
 /******************************************************************************************************************************/
  gboolean Dls_data_WATCHDOG_set_from_thread_watchdog ( JsonNode *request )
   { if (!Json_has_member ( request, "agent_tech_id" ))
-    { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_tech_id" );  return(FALSE); }
-   if (!Json_has_member ( request, "agent_acronyme" ) )
-    { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_acronyme" ); return(FALSE); }
+     { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_tech_id" );  return(FALSE); }
+    if (!Json_has_member ( request, "agent_acronyme" ) )
+     { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing agent_acronyme" ); return(FALSE); }
     if (!Json_has_member ( request, "consigne" ) )
      { Info( __func__, "mqtt", "local", LOG_ERR, "SET_WATCHDOG: missing consigne" );        return(FALSE); }
 
-   gchar *agent_tech_id  = Json_get_string ( request, "agent_tech_id" );
-   gchar *agent_acronyme = Json_get_string ( request, "agent_acronyme" );
+    gchar *agent_tech_id  = Json_get_string ( request, "agent_tech_id" );
+    gchar *agent_acronyme = Json_get_string ( request, "agent_acronyme" );
     gint consigne          = Json_get_int ( request, "consigne" );
     Info( __func__, "mqtt", "local", LOG_INFO, "SET_WATCHDOG for: '%s:%s'=%d",
           agent_tech_id, agent_acronyme, consigne );
-   struct DLS_WATCHDOG *bit = Dls_data_WATCHDOG_lookup ( agent_tech_id, agent_acronyme );
-    if (bit) Dls_data_WATCHDOG_set ( NULL, bit, consigne );
+    struct DLS_WATCHDOG *bit = Dls_data_WATCHDOG_lookup ( agent_tech_id, agent_acronyme );
+    if (bit) Dls_data_WATCHDOG_arm ( NULL, bit, consigne );
     return(TRUE);
   }
 /******************************************************************************************************************************/
-/* Dls_all_WATCHDOG_to_json: Transforme tous les watchdogs en JSON pour sauvegarde de leur décompte                           */
+/* Dls_all_WATCHDOG_to_json: Transforme tous les watchdogs en JSON pour sauvegarde de leur décompte et de leur etat            */
 /* Entrée: target                                                                                                             */
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/
@@ -137,6 +164,7 @@
        Json_add_string ( element, "tech_id",  bit->tech_id );
        Json_add_string ( element, "acronyme", bit->acronyme );
        Json_add_int    ( element, "restant",  Dls_data_WATCHDOG_get_time ( bit ) );
+       Json_add_bool   ( element, "etat",     bit->etat );
        Json_array_add_element ( RootArray, element );
        liste = g_slist_next(liste);
      }
