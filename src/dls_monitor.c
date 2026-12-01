@@ -236,7 +236,7 @@
 /* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
 /******************************************************************************************************************************/
  void Dls_Monitor_flush ( struct DLS_PLUGIN *plugin, gpointer user_data )
-  { if (!(plugin && plugin->debug && plugin->monitor_changed)) return;
+  { if (!(plugin && plugin->is_monitored && plugin->monitor_changed)) return;
     if (!g_hash_table_size ( plugin->monitor_changed )) return;
 
     JsonArray *bits = NULL;
@@ -259,7 +259,7 @@
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/
  void Dls_Monitor_mark ( struct DLS_PLUGIN *plugin, gint classe, gpointer bit )
-  { if (!(plugin && plugin->debug && plugin->monitor_changed && bit)) return;
+  { if (!(plugin && plugin->is_monitored && plugin->monitor_changed && bit)) return;
     g_hash_table_insert ( plugin->monitor_changed, bit, GINT_TO_POINTER(classe) );
   }
 /******************************************************************************************************************************/
@@ -297,8 +297,8 @@
 /******************************************************************************************************************************/
  void Dls_Monitor_stop ( struct DLS_PLUGIN *plugin )
   { if (!plugin) return;
-    if (plugin->debug && Agent_vars->nbr_plugins_monitored) Agent_vars->nbr_plugins_monitored--;
-    plugin->debug = FALSE;
+    if (plugin->is_monitored && Agent_vars->nbr_plugins_monitored) Agent_vars->nbr_plugins_monitored--;
+    plugin->is_monitored = FALSE;
     plugin->monitor_until_top = 0;
     if (plugin->monitor_changed)
      { g_hash_table_destroy ( plugin->monitor_changed );
@@ -312,7 +312,7 @@
 /* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
 /******************************************************************************************************************************/
  void Dls_Monitor_watchdog ( struct DLS_PLUGIN *plugin, gpointer user_data )
-  { if (!(plugin && plugin->debug)) return;
+  { if (!(plugin && plugin->is_monitored)) return;
     if (Agent_get_top ( Agent ) < plugin->monitor_until_top) return;
 
     Info( __func__, FACILITY_MONITOR, plugin->tech_id, LOG_NOTICE,
@@ -333,7 +333,7 @@
      { Info( __func__, FACILITY_MONITOR, tech_id, LOG_ERR, "Plugin '%s' not found", tech_id ); return; }
 
     if (!actif)
-     { if (!plugin->debug) return;
+     { if (!plugin->is_monitored) return;
        Info( __func__, FACILITY_MONITOR, plugin->tech_id, LOG_NOTICE,
              "'%s' monitoring stopped ('%s')", plugin->tech_id, plugin->name );
        Dls_Monitor_stop ( plugin );
@@ -341,10 +341,10 @@
      }
 
     plugin->monitor_until_top = Agent_get_top ( Agent ) + DLS_MONITOR_WATCHDOG_TOP;           /* Rearmement du chien de garde */
-    if (plugin->debug) return;                                               /* Déjà actif: simple prolongation du monitoring */
+    if (plugin->is_monitored) return;                                        /* Déjà actif: simple prolongation du monitoring */
 
     plugin->monitor_changed = g_hash_table_new ( NULL, NULL );               /* Clé = pointeur du bit: ni hash ni egal custom */
-    plugin->debug = TRUE;
+    plugin->is_monitored = TRUE;
     Agent_vars->nbr_plugins_monitored++;
     Info( __func__, FACILITY_MONITOR, plugin->tech_id, LOG_NOTICE,
           "'%s' monitoring started ('%s')", plugin->tech_id, plugin->name );
