@@ -33,7 +33,7 @@
  #include <json-glib/json-glib.h>
 
  /* Must match the DLS ABI targeted by the API translator. */
- #define DLS_ABI_VERSION 2
+ #define DLS_ABI_VERSION 3
 
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
@@ -244,7 +244,7 @@
     void (*init)(struct DLS_PLUGIN *);
 
     gboolean restart;                                   /* 1 si les bits internes "start" du plugins doivent etre positionnés */
-    gboolean debug;                                                 /* TRUE si le plugin doit logguer ses changements de bits */
+    gboolean is_monitored;                                      /* TRUE si le plugin est monitoré (snapshot + flush vers API) */
     guint    monitor_until_top;                     /* Date d'extinction automatique du monitoring si l'API ne le relance pas */
     GHashTable *monitor_changed;          /* Bits modifiés depuis le dernier flush: clé=pointeur du bit, valeur=classe du bit */
     gint     num_ligne;                                                         /* N° de ligne du plugin en cours d'execution */
