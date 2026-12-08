@@ -40,10 +40,10 @@
 
     JsonNode *RootNode = Json_create();
     if (!RootNode)
-    { Info( __func__, "dls", plugin->tech_id, LOG_ERR, "Error when saving dls_data to API." );
-      Agent_status_pop ( Agent, status_handle );
-      return;
-    }
+     { Info( __func__, "dls", plugin->tech_id, LOG_ERR, "Error when saving dls_data to API." );
+       Agent_status_pop ( Agent, status_handle );
+       return;
+     }
 
     JsonArray *BIArray = Json_add_array ( RootNode, "mnemos_BI" );
     Dls_all_BI_to_json ( BIArray, plugin );
