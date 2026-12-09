@@ -35,11 +35,15 @@
  void Dls_Save_Data_to_API ( struct DLS_PLUGIN *plugin )
   { if (!plugin)
      { Info( __func__, "dls", NULL, LOG_ERR, "Error when saving dls_data: plugin is NULL." ); return; }
+    gpointer status_handle = Agent_status_push ( Agent, "Saving '%s'", plugin->tech_id );
     gint top = Agent_get_top ( Agent );
 
     JsonNode *RootNode = Json_create();
     if (!RootNode)
-    { Info( __func__, "dls", plugin->tech_id, LOG_ERR, "Error when saving dls_data to API." ); return; }
+     { Info( __func__, "dls", plugin->tech_id, LOG_ERR, "Error when saving dls_data to API." );
+       Agent_status_pop ( Agent, status_handle );
+       return;
+     }
 
     JsonArray *BIArray = Json_add_array ( RootNode, "mnemos_BI" );
     Dls_all_BI_to_json ( BIArray, plugin );
@@ -115,5 +119,6 @@
      { Info( __func__, "dls", plugin->tech_id, LOG_ERR, "Error when saving '%s' dls_data to API.", plugin->tech_id ); }
     Json_unref ( api_result );
     Json_unref ( RootNode );
+    Agent_status_pop ( Agent, status_handle );
   }
 /*----------------------------------------------------------------------------------------------------------------------------*/
