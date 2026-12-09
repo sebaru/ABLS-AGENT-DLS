@@ -348,12 +348,13 @@
  static void Dls_plugins_remap_all_alias ( void )
   { Dls_foreach_plugins ( Dls_plugin_remap_alias, NULL ); }
 /******************************************************************************************************************************/
-/* Dls_Importer_un_plugin: Ajoute ou Recharge un plugin dans la liste des plugins                                             */
+/* Dls_Importer_un_plugin: Ajoute ou Recharge un plugin dans la liste des plugins. Fait parti d'un thread_pool                */
 /* Entrée: le tech_id associé                                                                                                 */
 /* Sortie: Néant                                                                                                              */
 /******************************************************************************************************************************/
  void Dls_Importer_un_plugin ( gpointer data, gpointer user_data )
   { struct DLS_IMPORT_TASK *task = data;
+    if (!Agent_is_running ( Agent )) goto agent_stopping;
     gchar *tech_id = task->tech_id;
     gchar nom_fichier[60];
     g_snprintf( nom_fichier, sizeof(nom_fichier), "libdls-%s.so", tech_id );
@@ -432,12 +433,14 @@
      }
     g_list_free(Agent_tech_ids);
 
-    g_rw_lock_writer_lock( &Agent_vars->Dls_plugins_lock );                    /* On stoppe DLS pour éviter la compilation multiple */
+    Dls_plugin_remap_alias ( plugin, NULL );                                                     /* Remap des alias du plugin */
+    if (plugin->init) plugin->init(plugin);                                            /* Appel de la fonction Init du plugin */
+
+    g_rw_lock_writer_lock( &Agent_vars->Dls_plugins_lock );              /* On stoppe DLS pour éviter la compilation multiple */
     Agent_vars->Dls_plugins = g_slist_append( Agent_vars->Dls_plugins, plugin );                          /* Ajout à la liste */
     g_rw_lock_writer_unlock( &Agent_vars->Dls_plugins_lock );
-
-    Dls_plugins_remap_all_alias();                                             /* Remap de tous les alias de tous les plugins */
-    if (plugin->init) plugin->init(plugin);                                            /* Appel de la fonction Init du plugin */
+                 /* Remap que si reload (via API/Mqtt). Au startup, pas besoin du remap_all_alias unitaire car fait au global */
+    if (task->reload) Dls_plugins_remap_all_alias();               /* Forcement après l'ajout du plugin dans la liste globale */
     goto end;
 
 failed:
@@ -455,17 +458,24 @@ end:
     if (api_result) Json_unref(api_result);
     if (request) Json_unref(request);
     g_mutex_unlock ( lock );
+
+agent_stopping:
     g_free ( task->tech_id );
     g_free ( task );
   }
 /******************************************************************************************************************************/
- static void Dls_queue_import ( gchar *tech_id, gboolean reload )
-  { if (!tech_id || !String_is_valid_tech_id ( tech_id ) || strlen ( tech_id ) >= DLS_NBR_CARAC_TECHID)
+/* Dls_queue_import: Ajoute une tâche d'importation de plugin dans la file d'attente                                          */
+/* Entrée: tech_id du plugin à importer                                                                                       */
+/*         reload indique si le plugin doit être rechargé                                                                     */
+/* Sortie: Néant                                                                                                              */
+/******************************************************************************************************************************/
+ static void Dls_queue_import ( struct ABLS_RUN_POOL *pool, gchar *tech_id, gboolean reload )
+  { if (!String_is_valid_tech_id ( tech_id ))
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Invalid plugin tech_id" ); return; }
     struct DLS_IMPORT_TASK *task = g_new ( struct DLS_IMPORT_TASK, 1 );
     task->tech_id = g_ascii_strup ( tech_id, -1 );
     task->reload = reload;
-    if (!Run_thread_pool_push ( Agent_vars->Thread_import_plugin_pool, task ))
+    if (!Run_thread_pool_push ( pool, task ))
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Unable to queue plugin import", tech_id );
        g_free ( task->tech_id );
        g_free ( task );
@@ -478,7 +488,7 @@ end:
 /******************************************************************************************************************************/
  void Dls_Reload_un_plugin ( gchar *tech_id )
   { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Starting reload of plugin '%s'", tech_id );
-    Dls_queue_import ( tech_id, TRUE );
+    Dls_queue_import ( Agent_vars->Thread_import_plugin_pool, tech_id, TRUE );
   }
 /******************************************************************************************************************************/
 /* Dls_Reload_un_plugin_by_array: Import un DLS par array                                                                     */
@@ -486,7 +496,7 @@ end:
 /* Sortie: Néant                                                                                                              */
 /******************************************************************************************************************************/
  static void Dls_Importer_un_plugin_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer user_data )
-  { Dls_queue_import ( Json_get_string ( element, "tech_id" ), FALSE ); }
+  { Dls_queue_import ( user_data, Json_get_string ( element, "tech_id" ), FALSE ); }
 /******************************************************************************************************************************/
 /* Dls_Importer_plugins: Importe tous les plugins depuis l'API                                                                */
 /* Entrée: Rien                                                                                                               */
@@ -501,7 +511,16 @@ end:
      }
     Info( __func__, FACILITY_PLUGIN, NULL, LOG_INFO, "Loading %d plugins.", Json_get_int ( api_result, "nbr_plugins" ) );
 
-    Json_foreach_array_element ( api_result, "plugins", Dls_Importer_un_plugin_by_array, NULL );
+    struct ABLS_RUN_POOL *pool = Run_thread_pool_init ( "dls_import_startup", Dls_Importer_un_plugin, NULL,
+                                                        2*g_get_num_processors(), 0 );
+    if (!pool)
+     { Info( __func__, FACILITY_PLUGIN, NULL, LOG_ERR, "Unable to create initial plugin import pool." );
+       Json_unref ( api_result );
+       return;
+     }
+    Json_foreach_array_element ( api_result, "plugins", Dls_Importer_un_plugin_by_array, pool );
+    Run_thread_pool_end ( pool, TRUE );
+    Dls_plugins_remap_all_alias();                                                            /* Remap global at full startup */
     Json_unref ( api_result );
   }
 /******************************************************************************************************************************/
@@ -516,7 +535,7 @@ end:
     g_rw_lock_writer_lock ( &Agent_vars->Dls_plugins_lock );
     Agent_vars->Dls_plugins = g_slist_remove ( Agent_vars->Dls_plugins, plugin );
     g_rw_lock_writer_unlock ( &Agent_vars->Dls_plugins_lock );
-    Dls_plugins_remap_all_alias();                                             /* Remap de tous les alias de tous les plugins */
+    Dls_plugins_remap_all_alias();                     /*  Démapper les bits du plugin utilisés dans ceux qui tournent encore */
 
     Dls_Monitor_stop ( plugin );
     Dls_foreach_plugins ( Dls_Monitor_clear, NULL );/* Les bits du plugin vont disparaître: aucune table ne doit les référencer */

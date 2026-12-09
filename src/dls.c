@@ -42,7 +42,7 @@
     g_rw_lock_init ( &Agent_vars->Liste_AO_synchro );
 
     Agent_vars->Thread_import_plugin_pool = Run_thread_pool_init ( "dls_import_plugin", Dls_Importer_un_plugin, NULL,
-                                                                    g_get_num_processors(), 0 );
+                                                                    2*g_get_num_processors(), 0 );
 
     gpointer status = Agent_status_push ( Agent, "Loading mappings..." );
     MAP_Init();

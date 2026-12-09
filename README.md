@@ -30,8 +30,15 @@ Publish to `<domain_uuid>/DLS/RELOAD/<tech_id>` to reload a plugin. The target
 comes from the topic; no payload is required and a payload `tech_id` is ignored.
 Empty targets and extra topic levels are rejected.
 
-Initial imports and MQTT reloads use the same local `Run_thread_pool` queue,
-which the agent drains before unloading plugins at shutdown.
+Initial imports use a temporary `Run_thread_pool` queue. Each imported plugin
+resolves its own aliases and runs `Init`. The agent waits for all initial import
+tasks to finish, destroys the temporary pool, and remaps all plugins before
+starting DLS cycles. Failed imports or pending API regenerations do not delay
+startup further.
+
+MQTT reloads use a separate permanent pool and retain the global remap followed
+by the imported plugin's `Init`. The agent drains this pool before unloading
+plugins at shutdown.
 Deploy with an `abls-libs` version where `Run_thread_pool_push` returns `FALSE`
 only when the task was not queued: the agent frees rejected tasks.
 
