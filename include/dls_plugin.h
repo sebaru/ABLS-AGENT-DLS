@@ -33,7 +33,7 @@
  #include <json-glib/json-glib.h>
 
  /* Must match the DLS ABI targeted by the API translator. */
- #define DLS_ABI_VERSION 3
+ #define DLS_ABI_VERSION 5
 
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
@@ -132,6 +132,13 @@
     guint   last_arch;                                                                         /* Date de la derniere archive */
   };
 
+ struct DLS_TRIGGER
+  { gchar tech_id[DLS_NBR_CARAC_TECHID];
+    gchar acronyme[DLS_NBR_CARAC_ACRONYME];
+    gchar libelle[DLS_NBR_CARAC_LIBELLE];
+    gboolean active;
+  };
+
  struct DLS_DO
   { gchar   tech_id[DLS_NBR_CARAC_TECHID];
     gchar   acronyme[DLS_NBR_CARAC_ACRONYME];
@@ -220,6 +227,7 @@
     GSList *Dls_data_BI;
     GSList *Dls_data_MONO;
     GSList *Dls_data_DI;
+    GSList *Dls_data_TRIGGER;
     GSList *Dls_data_DO;
     GSList *Dls_data_AI;
     GSList *Dls_data_AO;
@@ -298,6 +306,10 @@
  extern gboolean Dls_data_DI_get_up     ( struct DLS_DI *bit );
  extern gboolean Dls_data_DI_get_down   ( struct DLS_DI *bit );
  extern void Dls_data_DI_set_pulse ( struct DLS_PLUGIN *plugin, struct DLS_DI *bit );
+
+ extern struct DLS_TRIGGER *Dls_data_TRIGGER_lookup ( gchar *tech_id, gchar *acronyme );
+ extern gboolean Dls_data_TRIGGER_get ( struct DLS_TRIGGER *bit );
+ extern void Dls_data_TRIGGER_set_pulse ( struct DLS_PLUGIN *plugin, struct DLS_TRIGGER *bit );
 
  extern struct DLS_DO *Dls_data_DO_lookup ( gchar *tech_id, gchar *acronyme );
  extern void     Dls_data_DO_set        ( struct DLS_PLUGIN *plugin, struct DLS_DO *bit, gboolean valeur );

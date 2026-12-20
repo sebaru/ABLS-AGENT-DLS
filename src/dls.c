@@ -515,6 +515,7 @@
         { Info( __func__, "dls", plugin->tech_id, LOG_INFO, "Send '_START' to '%s'", plugin->tech_id ); }
        plugin->go( plugin );                                                                            /* On appel le plugin */
      }
+    Dls_data_TRIGGER_reset ( plugin );
     Dls_data_MESSAGE_apply ( plugin );                                             /* Application des nouveaux etats messages */
     Dls_data_VISUEL_apply ( plugin );                                               /* Application des nouveaux etats visuels */
     Dls_data_WATCHDOG_apply ( plugin );
