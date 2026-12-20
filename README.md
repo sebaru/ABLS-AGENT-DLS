@@ -61,6 +61,15 @@ agent executable and installed plugin header together.
 Deploy the API and DLS agent together when migrating from the old
 `<domain_uuid>/DLS/RELOAD` topic, which is no longer supported.
 
+## DLS triggers
+
+Declare a trigger with `#define REQUEST <-> _TRIGGER;`. Other plugins can
+request it as an action on every run while the condition is true; the owner
+cannot request its own trigger and alone can read it as a condition. Requests
+are coalesced until the owner's next run, then cleared at its end. Pending
+requests are not saved across reloads or restarts. The API and agent must both
+support the same DLS ABI.
+
 ## Packaging RPM
 
 ```sh

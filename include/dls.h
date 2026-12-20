@@ -176,6 +176,8 @@
  extern void Dls_DI_to_json ( JsonNode *element, struct DLS_DI *bit );
  extern void Dls_data_DI_set ( struct DLS_DI *bit, gboolean valeur );
  extern gboolean Dls_data_DI_set_from_thread_di ( JsonNode *request );
+ extern void Dls_data_TRIGGER_create_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer user_data );
+ extern void Dls_data_TRIGGER_reset ( struct DLS_PLUGIN *plugin );
  extern void Dls_data_DO_create_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer user_data );
  extern void Dls_all_DO_to_json ( gpointer array, struct DLS_PLUGIN *plugin );
  extern void Dls_DO_to_json ( JsonNode *element, struct DLS_DO *bit );

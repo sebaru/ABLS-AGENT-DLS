@@ -45,6 +45,7 @@ add_executable(abls-agent-dls
   src/The_dls_CH.c
   src/The_dls_CI.c
   src/The_dls_DI.c
+  src/The_dls_TRIGGER.c
   src/The_dls_DO.c
   src/The_dls_HORLOGE.c
   src/The_dls_MESSAGE.c
@@ -118,6 +119,18 @@ if(BUILD_TESTING)
   target_link_libraries(test-watchdog-apply PRIVATE
     ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES} ${ABLS_AGENT_LIBS_LIBRARIES})
   add_test(NAME watchdog-apply COMMAND test-watchdog-apply)
+
+  add_executable(test-trigger tests/test-trigger.c src/The_dls_TRIGGER.c)
+  target_include_directories(test-trigger PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${GLIB_INCLUDE_DIRS}
+    ${JSON_GLIB_INCLUDE_DIRS}
+    ${ABLS_LIBS_INCLUDE_DIRS}
+    ${ABLS_AGENT_LIBS_INCLUDE_DIRS})
+  target_compile_options(test-trigger PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(test-trigger PRIVATE -Wl,--gc-sections)
+  target_link_libraries(test-trigger PRIVATE ${GLIB_LIBRARIES})
+  add_test(NAME trigger COMMAND test-trigger)
 endif()
 
 install(TARGETS abls-agent-dls

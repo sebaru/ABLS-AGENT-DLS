@@ -67,7 +67,7 @@ JsonNode *Http_Post_to_global_API ( struct ABLS_AGENT *agent, gchar *uri, JsonNo
   void Dls_data_##type##_create_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer data ) \
    { (void)array; (void)index; (void)element; (void)data; }
 STUB_CREATE(CI) STUB_CREATE(CH) STUB_CREATE(REGISTRE) STUB_CREATE(AI)
-STUB_CREATE(DI) STUB_CREATE(DO) STUB_CREATE(AO) STUB_CREATE(MONO)
+STUB_CREATE(DI) STUB_CREATE(TRIGGER) STUB_CREATE(DO) STUB_CREATE(AO) STUB_CREATE(MONO)
 STUB_CREATE(BI) STUB_CREATE(VISUEL) STUB_CREATE(MESSAGE) STUB_CREATE(WATCHDOG)
 STUB_CREATE(TEMPO) STUB_CREATE(HORLOGE)
 #undef STUB_CREATE

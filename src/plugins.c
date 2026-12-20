@@ -409,6 +409,7 @@
     Json_foreach_array_element ( api_result, "mnemos_REGISTRE", Dls_data_REGISTRE_create_by_array, plugin );
     Json_foreach_array_element ( api_result, "mnemos_AI", Dls_data_AI_create_by_array, plugin );
     Json_foreach_array_element ( api_result, "mnemos_DI", Dls_data_DI_create_by_array, plugin );
+    Json_foreach_array_element ( api_result, "mnemos_TRIGGER", Dls_data_TRIGGER_create_by_array, plugin );
     Json_foreach_array_element ( api_result, "mnemos_DO", Dls_data_DO_create_by_array, plugin );
     Json_foreach_array_element ( api_result, "mnemos_AO", Dls_data_AO_create_by_array, plugin );
     Json_foreach_array_element ( api_result, "mnemos_MONO", Dls_data_MONO_create_by_array, plugin );
@@ -549,6 +550,7 @@ agent_stopping:
     if (plugin->Dls_data_CI)       g_slist_free_full ( plugin->Dls_data_CI, (GDestroyNotify) g_free );
     if (plugin->Dls_data_CH)       g_slist_free_full ( plugin->Dls_data_CH, (GDestroyNotify) g_free );
     if (plugin->Dls_data_DI)       g_slist_free_full ( plugin->Dls_data_DI, (GDestroyNotify) g_free );
+    if (plugin->Dls_data_TRIGGER)  g_slist_free_full ( plugin->Dls_data_TRIGGER, (GDestroyNotify) g_free );
     if (plugin->Dls_data_DO)       g_slist_free_full ( plugin->Dls_data_DO, (GDestroyNotify) g_free );
     if (plugin->Dls_data_AI)       g_slist_free_full ( plugin->Dls_data_AI, (GDestroyNotify) g_free );
     if (plugin->Dls_data_AO)       g_slist_free_full ( plugin->Dls_data_AO, (GDestroyNotify) g_free );
