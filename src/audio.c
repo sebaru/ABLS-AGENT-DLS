@@ -48,10 +48,10 @@
      }
 
     Json_add_string ( AudioNode, "audio_libelle", audio_libelle );
-    struct DLS_DI *bit = Dls_data_DI_lookup ( audio_tech_id, audio_zone_name );
-    if (bit) Dls_data_DI_set_pulse ( NULL, bit );
+    struct DLS_TRIGGER *bit = Dls_data_TRIGGER_lookup ( audio_tech_id, audio_zone_name );
+    if (bit) Dls_data_TRIGGER_set_pulse ( NULL, bit );
     else Info( __func__, "audio", audio_tech_id, LOG_ERR,
-               "DI '%s:%s' not found", audio_tech_id, audio_zone_name );
+               "TRIGGER '%s:%s' not found", audio_tech_id, audio_zone_name );
 
     Agent_send_mqtt_local_message ( Agent, AudioNode, FALSE, "AUDIO_ZONE/%s", audio_zone_name );
     Json_unref ( AudioNode );
