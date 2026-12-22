@@ -532,7 +532,7 @@
  gint main(gint argc, gchar *argv[])
   { setenv ( "ABLS_AGENT_TECH_ID", "SYS", 1 );
     setenv ( "ABLS_TPS", "100", 1 );
-    Config_add_parameter ( "audio-tech-id", "AUDIO_TECH_ID", "Tech ID owning the audio zone DI", CONFIG_STRING );
+    Config_add_parameter ( "audio-tech-id", "AUDIO_TECH_ID", "Tech ID owning the audio zone triggers", CONFIG_STRING );
     Agent = Agent_init ( argv[0], "dls", ABLS_AGENT_DLS_VERSION, sizeof(struct DLS_VARS), argc, argv );
     Agent_vars = Agent_get_vars ( Agent );
 
