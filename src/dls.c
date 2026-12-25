@@ -462,7 +462,7 @@
        changed = TRUE;
      }
 
-    if (changed) Agent_send_mqtt_api_message ( Agent, RootNode, TRUE, "DLS_STATUS/%s", plugin->tech_id );
+    if (changed) Agent_send_mqtt_api_message ( Agent, RootNode, FALSE, "DLS_STATUS/%s", plugin->tech_id );
     Json_unref ( RootNode );
   }
 /******************************************************************************************************************************/
@@ -544,6 +544,7 @@
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/REMAP", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/RELOAD/+", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/RESTART", Agent_get_domain_uuid ( Agent ) );
+    Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/SET", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/RELOAD_HORLOGE_TICK", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/MONITOR/+", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/AUDIO_ZONE/RENAME", Agent_get_domain_uuid ( Agent ) );
@@ -636,6 +637,14 @@
           else if ( Mqtt_topic_is ( mqtt_api_message, 4, "+", "DLS", "RELOAD", "+" ) )
            { gchar *target = Mqtt_get_topic_lvl ( mqtt_api_message, 3 );
              Dls_Reload_un_plugin ( target );                                            /* Use thread_pool donc non bloquant */
+           }
+          else if ( Mqtt_topic_is ( mqtt_api_message, 3, "+", "DLS", "SET" ) )
+            { gboolean tech_id_valid, enable_valid;
+              gchar *tech_id = Json_check_and_get_string ( mqtt_api_message, "tech_id", &tech_id_valid );
+              gboolean enable = Json_check_and_get_bool ( mqtt_api_message, "enable", &enable_valid );
+              if (!tech_id_valid || !enable_valid || !String_is_valid_tech_id ( tech_id ))
+              { Info ( __func__, "dls", Agent_get_tech_id ( Agent ), LOG_ERR, "DLS/SET: missing or invalid tech_id/enable" ); }
+              else Dls_Activer_plugin ( tech_id, enable );
            }
           else if ( Mqtt_topic_is ( mqtt_api_message, 3, "+", "DLS", "RESTART" ) )
            { Info( __func__, "dls", Agent_get_tech_id ( Agent ), LOG_DEBUG,

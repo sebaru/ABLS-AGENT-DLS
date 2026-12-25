@@ -61,6 +61,25 @@ agent executable and installed plugin header together.
 Deploy the API and DLS agent together when migrating from the old
 `<domain_uuid>/DLS/RELOAD` topic, which is no longer supported.
 
+## Plugin execution status
+
+The agent publishes `{"running_status":"..."}` on
+`<domain_uuid>/DLS_STATUS/<tech_id>`, without retain. Internal status-bit
+updates on that topic also use `retain=false`.
+`Running` is reported after successful loading and initialization of an enabled
+plugin, not after its first execution. Disabled plugins report `not running`;
+clean unloads report `stopped`, including at agent shutdown. Load failures
+report their cause (API, compiler, ABI, or missing
+symbol). Status strings are limited to 128 UTF-8 characters; logs keep full
+diagnostics. `<domain_uuid>/DLS/SET` with `{tech_id, enable}` changes activation
+and publishes the resulting status.
+
+No additional status table or dedicated replay mechanism is introduced.
+The API persists the last received status, initially `never started`. A stale
+`Running` is not proof that the agent is online. When upgrading an existing
+deployment, clear old retained `DLS_STATUS/<tech_id>` messages on the broker
+once; non-retained publications do not remove them.
+
 ## DLS triggers
 
 Declare a trigger with `#define REQUEST <-> _TRIGGER;`. Other plugins can
