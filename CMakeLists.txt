@@ -131,6 +131,18 @@ if(BUILD_TESTING)
   target_link_options(test-trigger PRIVATE -Wl,--gc-sections)
   target_link_libraries(test-trigger PRIVATE ${GLIB_LIBRARIES})
   add_test(NAME trigger COMMAND test-trigger)
+
+  add_executable(test-audio-trigger tests/test-audio-trigger.c src/audio.c src/The_dls_TRIGGER.c)
+  target_include_directories(test-audio-trigger PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${GLIB_INCLUDE_DIRS}
+    ${JSON_GLIB_INCLUDE_DIRS}
+    ${ABLS_LIBS_INCLUDE_DIRS}
+    ${ABLS_AGENT_LIBS_INCLUDE_DIRS})
+  target_compile_options(test-audio-trigger PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(test-audio-trigger PRIVATE -Wl,--gc-sections)
+  target_link_libraries(test-audio-trigger PRIVATE ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES})
+  add_test(NAME audio-trigger COMMAND test-audio-trigger)
 endif()
 
 install(TARGETS abls-agent-dls

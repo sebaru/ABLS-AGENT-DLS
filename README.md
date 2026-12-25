@@ -20,8 +20,12 @@ Runtime agent for the Abls-Habitat (DLS).
 ./build.sh
 ```
 
-The default audio zone can be configured with `--audio-tech-id`,
+The plugin owning the audio zone triggers can be configured with `--audio-tech-id`,
 `ABLS_AUDIO_TECH_ID`, or the `audio_tech_id` configuration key. It defaults to `AUDIO`.
+For each audio emission, the agent requests the `_TRIGGER` named after the zone
+in that plugin. If the trigger is missing, the agent logs an error but still
+sends the audio message on `AUDIO_ZONE/<zone>`. The previous zone `_DI` pulse
+is no longer emitted.
 
 ## Plugin reload
 
