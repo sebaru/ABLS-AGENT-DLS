@@ -9,6 +9,26 @@ static gboolean regeneration_succeeds;
 static gboolean rebuilt_is_compatible;
 static gboolean regenerated;
 static gboolean agent_running = TRUE;
+static gboolean plugin_enabled = TRUE;
+static gchar *last_running_status;
+static guint status_count;
+
+void Agent_send_mqtt_api_message ( struct ABLS_AGENT *agent, JsonNode *node, gboolean retain, gchar *format, ... )
+  { (void)agent;
+    g_assert_false ( retain );
+    va_list args;
+    va_start ( args, format );
+    gchar *topic = g_strdup_vprintf ( format, args );
+    va_end ( args );
+    g_assert_true ( g_str_has_prefix ( topic, "DLS_STATUS/" ) );
+    g_free ( topic );
+    const gchar *status = Json_get_string ( node, "running_status" );
+    g_assert_nonnull ( status );
+    g_assert_true ( g_utf8_validate ( status, -1, NULL ) );
+    g_free ( last_running_status );
+    last_running_status = g_strdup ( status );
+    status_count++;
+  }
 
 void Info ( const gchar *function, const gchar *facility, const gchar *prefixe, guint priority,
             const gchar *format, ... )
@@ -45,11 +65,11 @@ JsonNode *Http_Post_to_global_API ( struct ABLS_AGENT *agent, gchar *uri, JsonNo
      }
     g_assert_cmpstr ( uri, ==, "/run/dls/load" );
     load_requests++;
-    Json_add_int ( result, "http_code", api_abi < 0 ? 0 : 200 );
+    Json_add_int ( result, "http_code", api_abi == -409 ? 409 : api_abi < 0 ? 0 : 200 );
     Json_add_int ( result, "dls_abi_version", api_abi );
     Json_add_string ( result, "name", "test" );
     Json_add_string ( result, "shortname", "test" );
-    Json_add_bool ( result, "enable", TRUE );
+    Json_add_bool ( result, "enable", plugin_enabled );
     Json_add_array ( result, "agent_tech_ids" );
     gchar *codec = g_strdup_printf (
         "unsigned int abi_version(void) { return %d; }\n"
@@ -117,6 +137,7 @@ static void build_plugin ( const gchar *tech_id, const gchar *abi_function )
 
 static void check_plugin ( const gchar *tech_id, const gchar *abi_function, gboolean expected )
   { build_plugin ( tech_id, abi_function );
+    g_clear_pointer ( &last_running_status, g_free );
     struct DLS_PLUGIN plugin = {0};
     g_strlcpy ( plugin.tech_id, tech_id, sizeof(plugin.tech_id) );
     g_assert_cmpint ( Dls_Dlopen_plugin ( &plugin ), ==, expected );
@@ -125,7 +146,11 @@ static void check_plugin ( const gchar *tech_id, const gchar *abi_function, gboo
        g_assert_nonnull ( plugin.go );
        g_assert_cmpint ( dlclose ( plugin.handle ), ==, 0 );
      }
-    else g_assert_null ( plugin.handle );
+    else
+     { g_assert_null ( plugin.handle );
+       g_assert_nonnull ( last_running_status );
+       g_assert_cmpstr ( last_running_status, !=, "Running" );
+     }
     gchar *target_file = g_strdup_printf ( "libdls-%s.so", tech_id );
     g_assert_cmpint ( g_unlink ( target_file ), ==, 0 );
     g_free ( target_file );
@@ -145,12 +170,14 @@ static void check_stopped_import ( void )
     g_rw_lock_init ( &vars.Dls_plugins_lock );
     api_abi = DLS_ABI_VERSION;
     load_requests = 0;
+    guint previous_status_count = status_count;
     agent_running = FALSE;
 
     run_import_task ( &vars, FALSE );
 
     agent_running = TRUE;
     g_assert_cmpuint ( load_requests, ==, 0 );
+    g_assert_cmpuint ( status_count, ==, previous_status_count );
     g_assert_null ( vars.Dls_plugins );
     g_rw_lock_clear ( &vars.Dls_plugins_lock );
   }
@@ -166,6 +193,7 @@ static void check_import ( gint expected_api_abi, gboolean succeeds, gboolean co
     regeneration_succeeds = succeeds;
     rebuilt_is_compatible = compatible;
     regenerated = FALSE;
+    g_clear_pointer ( &last_running_status, g_free );
 
     run_import_task ( &vars, FALSE );
     g_assert_cmpuint ( load_requests, ==, 1 );
@@ -177,7 +205,23 @@ static void check_import ( gint expected_api_abi, gboolean succeeds, gboolean co
        g_assert_cmpuint ( regeneration_requests, ==, expected_requests );
      }
     g_assert_cmpint ( vars.Dls_plugins != NULL, ==, loaded );
-    if (loaded) Dls_Decharger_un_plugin ( "TEST" );
+    g_assert_nonnull ( last_running_status );
+    if (loaded)
+     { g_assert_cmpstr ( last_running_status, ==, plugin_enabled ? "Running" : "Not running" );
+       Dls_Activer_plugin ( "TEST", FALSE );
+       g_assert_cmpstr ( last_running_status, ==, "not running" );
+       g_assert_false ( Dls_get_plugin_by_tech_id ( "TEST" )->enable );
+       Dls_Activer_plugin ( "TEST", TRUE );
+       g_assert_cmpstr ( last_running_status, ==, "Running" );
+       g_assert_true ( Dls_get_plugin_by_tech_id ( "TEST" )->enable );
+       Dls_Decharger_plugins();
+       g_assert_cmpstr ( last_running_status, ==, "stopped" );
+       g_assert_null ( vars.Dls_plugins );
+     }
+    else
+     { g_assert_cmpstr ( last_running_status, !=, "Running" );
+       g_assert_cmpstr ( last_running_status, !=, "not running" );
+     }
     if (g_file_test ( "TEST.c", G_FILE_TEST_EXISTS )) g_assert_cmpint ( g_unlink ( "TEST.c" ), ==, 0 );
     if (g_file_test ( "libdls-TEST.so", G_FILE_TEST_EXISTS )) g_assert_cmpint ( g_unlink ( "libdls-TEST.so" ), ==, 0 );
     g_rw_lock_clear ( &vars.Dls_plugins_lock );
@@ -217,10 +261,12 @@ static void check_initial_import ( const gchar *matching )
     g_assert_nonnull ( inits );
     g_assert_cmpint ( *remaps, ==, 2 );
     g_assert_cmpint ( *inits, ==, 1 );
+    g_assert_cmpstr ( last_running_status, ==, "Running" );
     g_assert_cmpuint ( sentinel_remaps, ==, 1 );
     g_assert_null ( vars.Thread_import_plugin_pool );
 
     Dls_Decharger_un_plugin ( "TEST" );
+    g_assert_cmpstr ( last_running_status, ==, "stopped" );
     g_slist_free ( vars.Dls_plugins );
     g_rw_lock_clear ( &vars.Dls_plugins_lock );
     g_assert_cmpint ( g_unlink ( "libdls-TEST.so" ), ==, 0 );
@@ -239,6 +285,11 @@ int main ( void )
     check_plugin ( "MATCH", matching, TRUE );
     check_plugin ( "OLD", "", FALSE );
     check_plugin ( "WRONG", mismatching, FALSE );
+    g_assert_true ( g_str_has_prefix ( last_running_status, "ABI mismatch:" ) );
+    gchar *missing_go = g_strdup_printf ( "%s\n#define Go MissingGo", matching );
+    check_plugin ( "MISSING_GO", missing_go, FALSE );
+    g_assert_cmpstr ( last_running_status, ==, "Missing symbol: Go" );
+    g_free ( missing_go );
     check_stopped_import();
     check_initial_import ( matching );
     build_plugin ( "TEST", matching );
@@ -247,6 +298,14 @@ int main ( void )
     check_import ( DLS_ABI_VERSION + 1, TRUE, TRUE, 0, FALSE );
     build_plugin ( "TEST", matching );
     check_import ( -1, TRUE, TRUE, 0, FALSE );
+    g_assert_cmpstr ( last_running_status, ==, "API load failed: no response" );
+    build_plugin ( "TEST", matching );
+    check_import ( -409, TRUE, TRUE, 0, FALSE );
+    g_assert_nonnull ( strstr ( last_running_status, "incompatible DLS ABI" ) );
+    plugin_enabled = FALSE;
+    build_plugin ( "TEST", matching );
+    check_import ( DLS_ABI_VERSION, TRUE, TRUE, 0, TRUE );
+    plugin_enabled = TRUE;
     build_plugin ( "TEST", "" );
     check_import ( DLS_ABI_VERSION, TRUE, TRUE, 1, TRUE );
     g_free ( matching );
@@ -255,6 +314,19 @@ int main ( void )
     check_import ( DLS_ABI_VERSION, TRUE, TRUE, 1, TRUE );
     check_import ( DLS_ABI_VERSION, FALSE, TRUE, 1, FALSE );
     check_import ( DLS_ABI_VERSION, TRUE, FALSE, 1, FALSE );
+
+    g_assert_true ( g_file_set_contents ( "BROKEN.c", "invalid C source", -1, &error ) );
+    g_assert_no_error ( error );
+    g_assert_false ( Dls_Compiler_source_dls ( "BROKEN" ) );
+    g_assert_true ( g_str_has_prefix ( last_running_status, "Compilation failed: gcc exit code" ) );
+    g_assert_cmpint ( g_unlink ( "BROKEN.c" ), ==, 0 );
+
+    GString *long_status = g_string_new ( NULL );
+    for (guint i = 0; i < 129; i++) g_string_append ( long_status, "\xC3\xA9" );
+    Dls_running_status_publish ( "TEST", "%s", long_status->str );
+    g_assert_cmpstr ( last_running_status, ==, long_status->str );
+    g_string_free ( long_status, TRUE );
+    g_clear_pointer ( &last_running_status, g_free );
 
     g_assert_cmpint ( g_chdir ( original_dir ), ==, 0 );
     g_assert_cmpint ( g_rmdir ( test_dir ), ==, 0 );

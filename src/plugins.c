@@ -37,6 +37,7 @@
  #include <sys/wait.h>
  #include <sys/sysinfo.h>
  #include <errno.h>
+ #include <stdarg.h>
 
 /************************************************** Prototypes de fonctions ***************************************************/
  #include "dls.h"
@@ -49,6 +50,28 @@
   };
 
  static GMutex import_locks[64];
+
+/******************************************************************************************************************************/
+/* Dls_running_status_publish: Publie l'etat d'execution courant d'un plugin                                                  */
+/* Entrée: le tech_id du plugin, le format du statut et ses arguments                                                          */
+/* Sortie: Néant                                                                                                              */
+/******************************************************************************************************************************/
+ static void Dls_running_status_publish ( const gchar *tech_id, const gchar *format, ... )
+  { va_list args;
+    va_start ( args, format );
+    gchar *message = g_strdup_vprintf ( format, args );
+    va_end ( args );
+    gchar *status = g_utf8_make_valid ( message, -1 );
+    JsonNode *node = Json_create();
+    if (node)
+     { Json_add_string ( node, "running_status", status );
+       Agent_send_mqtt_api_message ( Agent, node, FALSE, "DLS_STATUS/%s", tech_id );
+       Json_unref ( node );
+     }
+    else Info ( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Cannot publish running status: memory error" );
+    g_free ( status );
+    g_free ( message );
+  }
 
 /******************************************************************************************************************************/
 /* Dls_get_plugin_by_tech_id: Recupere le plugin depuis son tech_id                                                           */
@@ -87,8 +110,8 @@
     g_rw_lock_reader_unlock ( &Agent_vars->Dls_plugins_lock );
   }
 /******************************************************************************************************************************/
-/* Activer_plugin_by_id: Active ou non un plugin by id                                                                        */
-/* Entrée: l'ID du plugin                                                                                                     */
+/* Dls_Activer_plugin: Active ou désactive un plugin                                                                          */
+/* Entrée: le tech_id du plugin et son état d'activation                                                                      */
 /* Sortie: Rien                                                                                                               */
 /******************************************************************************************************************************/
  void Dls_Activer_plugin ( gchar *tech_id, gboolean actif )
@@ -114,6 +137,7 @@
        plugin->start_date = 0;
        Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_NOTICE, "'%s' disabled (%s)", plugin->tech_id, plugin->name );
      }
+    Dls_running_status_publish ( plugin->tech_id, "%s", actif ? "Running" : "not running" );
   }
 /******************************************************************************************************************************/
 /* Dls_Save_CodeC_to_disk: Enregistre un codec sur le disque pour le tech_id en parametre                                     */
@@ -130,11 +154,13 @@
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_WARNING, "Open file '%s' for write failed (%s)",
              source_file, strerror(errno) );
        if (id_fichier >= 0) close(id_fichier);
+       Dls_running_status_publish ( tech_id, "Cannot open plugin source for writing" );
        return(FALSE);
      }
     if (ftruncate ( id_fichier, 0 ) != 0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Truncate file '%s' failed (%s)", source_file, strerror(errno) );
        close ( id_fichier );
+       Dls_running_status_publish ( tech_id, "Cannot truncate plugin source" );
        return(FALSE);
      }
 
@@ -146,12 +172,14 @@
         { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Write to file '%s' failed (%s)",
                 source_file, count < 0 ? strerror(errno) : "short write" );
           close ( id_fichier );
+          Dls_running_status_publish ( tech_id, "Cannot write plugin source" );
           return(FALSE);
         }
        written += count;
      }
     if (close ( id_fichier ) != 0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Close file '%s' failed (%s)", source_file, strerror(errno) );
+       Dls_running_status_publish ( tech_id, "Cannot close plugin source" );
        return(FALSE);
      }
     Info( __func__, FACILITY_PLUGIN, tech_id, LOG_DEBUG, "Write %zu bytes to file '%s' OK.", taille_codec, source_file );
@@ -175,6 +203,7 @@
     gint pidgcc = fork();
     if (pidgcc<0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_WARNING, "Fils: envoi erreur Fork GCC '%s'", tech_id );
+       Dls_running_status_publish ( tech_id, "Cannot start compiler: %s", strerror(errno) );
        Agent_status_pop ( Agent, status_handle );
        return(FALSE);
      }
@@ -195,6 +224,7 @@
     do { waited = waitpid ( pidgcc, &wcode, 0 ); } while (waited < 0 && errno == EINTR);
     if (waited < 0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Waiting for gcc failed: %s", strerror(errno) );
+       Dls_running_status_publish ( tech_id, "Cannot wait for compiler: %s", strerror(errno) );
        Agent_status_pop ( Agent, status_handle );
        return(FALSE);
      }
@@ -203,6 +233,7 @@
     if (gcc_return_code != 0)
      { unlink(target_file);
        Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Compilation of '%s' failed (gcc return code %d)", tech_id, gcc_return_code );
+       Dls_running_status_publish ( tech_id, "Compilation failed: gcc exit code %d", gcc_return_code );
        Agent_status_pop ( Agent, status_handle );
        return(FALSE);
      }
@@ -230,14 +261,19 @@
 
     plugin->handle = dlopen( nom_fichier, RTLD_LOCAL | RTLD_NOW );                          /* Ouverture du fichier librairie */
     if (!plugin->handle)
-     { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s': dlopen failed (%s)", plugin->tech_id, dlerror() );
+     { const gchar *error = dlerror();
+       Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s': dlopen failed (%s)", plugin->tech_id, error );
+       Dls_running_status_publish ( plugin->tech_id, "dlopen failed: %s", error );
        return(FALSE);
      }
 
     guint (*abi_version)(void) = dlsym ( plugin->handle, "abi_version" );
-    if (!abi_version || abi_version() != DLS_ABI_VERSION)
+    guint plugin_abi = abi_version ? abi_version() : 0;
+    if (!abi_version || plugin_abi != DLS_ABI_VERSION)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING,
              "'%s': plugin DLS ABI is missing or incompatible (agent ABI %d)", plugin->tech_id, DLS_ABI_VERSION );
+       if (abi_version) Dls_running_status_publish ( plugin->tech_id, "ABI mismatch: plugin=%u, agent=%u", plugin_abi, DLS_ABI_VERSION );
+       else Dls_running_status_publish ( plugin->tech_id, "Missing symbol: abi_version (agent ABI %u)", DLS_ABI_VERSION );
        dlclose ( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -246,6 +282,7 @@
     plugin->version = dlsym( plugin->handle, "version" );                                         /* Recherche de la fonction */
     if (!plugin->version)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' does not provide version function", plugin->tech_id );
+       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: version" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -254,6 +291,7 @@
     plugin->remap_all_alias = dlsym( plugin->handle, "remap_all_alias" );                         /* Recherche de la fonction */
     if (!plugin->remap_all_alias)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' does not provide remap_all_alias function", plugin->tech_id );
+       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: remap_all_alias" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -262,6 +300,7 @@
     plugin->init = dlsym( plugin->handle, "Init" );                                          /* Recherche de la fonction Init */
     if (!plugin->init)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' does not provide init() function", plugin->tech_id );
+       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: Init" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -275,6 +314,7 @@
     plugin->go = dlsym( plugin->handle, "Go" );                                              /* Recherche de la fonction 'Go' */
     if (!plugin->go)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' failed sur absence GO", plugin->tech_id );
+       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: Go" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -366,36 +406,57 @@
     if (task->reload)
      { if (plugin) Dls_Decharger_un_plugin ( tech_id );
        if (g_unlink ( nom_fichier ) && errno != ENOENT)
-        { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Cannot remove old plugin: %s", tech_id, strerror(errno) ); goto end; }
+        { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Cannot remove old plugin: %s", tech_id, strerror(errno) );
+          Dls_running_status_publish ( tech_id, "Cannot remove old plugin: %s", strerror(errno) );
+          goto end;
+        }
      }
     else if (plugin) goto end;
 
     Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Importing plugin '%s'", tech_id );
     request = Json_create();
     if (!request)
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id ); goto end; }
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id );
+       Dls_running_status_publish ( tech_id, "Cannot load plugin: memory error" ); goto end;
+     }
     Json_add_string ( request, "tech_id", tech_id );
     Json_add_int ( request, "dls_abi_version", DLS_ABI_VERSION );
 
     api_result = Http_Post_to_global_API ( Agent, "/run/dls/load", request );
     if (!api_result || Json_get_int ( api_result, "http_code" ) != 200)
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API load failed", tech_id ); goto end; }
+     { gint code = api_result ? Json_get_int ( api_result, "http_code" ) : 0;
+       Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API load failed (HTTP %d)", tech_id, code );
+       if (code == 409) Dls_running_status_publish ( tech_id, "API load failed: incompatible DLS ABI (HTTP 409, agent=%u)", DLS_ABI_VERSION );
+       else if (code) Dls_running_status_publish ( tech_id, "API load failed: HTTP %d", code );
+       else Dls_running_status_publish ( tech_id, "API load failed: no response" );
+       goto end;
+     }
     if (!Json_has_member ( api_result, "dls_abi_version" ) ||
         Json_get_int ( api_result, "dls_abi_version" ) != DLS_ABI_VERSION)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API and agent DLS ABI differ (agent ABI %d)",
-             tech_id, DLS_ABI_VERSION ); goto end; }
+             tech_id, DLS_ABI_VERSION );
+       Dls_running_status_publish ( tech_id, "API DLS ABI missing or incompatible (agent=%u)", DLS_ABI_VERSION ); goto end;
+     }
     if (!Json_get_string ( api_result, "name" ) || !Json_get_string ( api_result, "shortname" ) ||
         !Json_get_array ( api_result, "agent_tech_ids" ))
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Incomplete plugin metadata", tech_id ); goto end; }
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Incomplete plugin metadata", tech_id );
+       Dls_running_status_publish ( tech_id, "Incomplete plugin metadata" ); goto end;
+     }
 
     if (!g_file_test ( nom_fichier, G_FILE_TEST_IS_REGULAR ))
      { gchar *codec = Json_get_string ( api_result, "codec" );
-       if (!codec || !*codec || !Dls_Save_CodeC_to_disk ( tech_id, codec ) || !Dls_Compiler_source_dls ( tech_id ))
+       if (!codec || !*codec)
+        { Info ( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Plugin source is missing" );
+          Dls_running_status_publish ( tech_id, "Plugin source is missing" ); goto failed;
+        }
+       if (!Dls_Save_CodeC_to_disk ( tech_id, codec ) || !Dls_Compiler_source_dls ( tech_id ))
         goto failed;
      }
     plugin = g_try_malloc0 ( sizeof (struct DLS_PLUGIN) );
     if (!plugin)
-     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id ); goto end; }
+     { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id );
+       Dls_running_status_publish ( tech_id, "Cannot allocate plugin: memory error" ); goto end;
+     }
     g_strlcpy ( plugin->tech_id, tech_id, sizeof(plugin->tech_id) );
     g_strlcpy ( plugin->name, Json_get_string ( api_result, "name" ), sizeof(plugin->name) );
     g_strlcpy ( plugin->shortname, Json_get_string ( api_result, "shortname" ), sizeof(plugin->shortname) );
@@ -439,6 +500,7 @@
 
     g_rw_lock_writer_lock( &Agent_vars->Dls_plugins_lock );              /* On stoppe DLS pour éviter la compilation multiple */
     Agent_vars->Dls_plugins = g_slist_append( Agent_vars->Dls_plugins, plugin );                          /* Ajout à la liste */
+    Dls_running_status_publish ( tech_id, "%s", plugin->enable ? "Running" : "Not running" );
     g_rw_lock_writer_unlock( &Agent_vars->Dls_plugins_lock );
                  /* Remap que si reload (via API/Mqtt). Au startup, pas besoin du remap_all_alias unitaire car fait au global */
     if (task->reload) Dls_plugins_remap_all_alias();               /* Forcement après l'ajout du plugin dans la liste globale */
@@ -478,6 +540,7 @@ agent_stopping:
     task->reload = reload;
     if (!Run_thread_pool_push ( pool, task ))
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Unable to queue plugin import", tech_id );
+       Dls_running_status_publish ( tech_id, "Unable to queue plugin import" );
        g_free ( task->tech_id );
        g_free ( task );
      }
@@ -542,9 +605,13 @@ agent_stopping:
     Dls_foreach_plugins ( Dls_Monitor_clear, NULL );/* Les bits du plugin vont disparaître: aucune table ne doit les référencer */
 
     Dls_Save_Data_to_API ( plugin );                                              /* Sauvegarde les valeurs des bits internes */
+    gboolean unloaded = TRUE;
     if (plugin->handle && dlclose( plugin->handle ))
-     { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_NOTICE, "dlclose error '%s' for '%s' (%s)",
-             dlerror(), plugin->tech_id, plugin->shortname );
+     { const gchar *error = dlerror();
+       Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_NOTICE, "dlclose error '%s' for '%s' (%s)",
+             error, plugin->tech_id, plugin->shortname );
+       Dls_running_status_publish ( plugin->tech_id, "dlclose failed: %s", error );
+       unloaded = FALSE;
      }
 
     if (plugin->Dls_data_CI)       g_slist_free_full ( plugin->Dls_data_CI, (GDestroyNotify) g_free );
@@ -564,6 +631,7 @@ agent_stopping:
     if (plugin->Agent_IO_COMMs)    g_slist_free(plugin->Agent_IO_COMMs);
     if (plugin->Agent_tech_ids)    g_slist_free_full ( plugin->Agent_tech_ids, (GDestroyNotify) g_free );
     Dls_data_MESSAGE_free_all ( plugin );
+    if (unloaded) Dls_running_status_publish ( plugin->tech_id, "stopped" );
 
                                                                              /* Destruction de l'entete associé dans la GList */
     Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_INFO, "plugin '%s' unloaded (%s)", plugin->tech_id, plugin->name );
