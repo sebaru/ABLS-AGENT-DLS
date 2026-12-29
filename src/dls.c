@@ -266,18 +266,6 @@
      }
   }
 /******************************************************************************************************************************/
-/* Dls_data_set_bus : Envoi un message sur le bus système                                                                     */
-/* Entrée : l'acronyme, le owner dls, un pointeur de raccourci, et les paramètres du message                                  */
-/******************************************************************************************************************************/
- void Dls_data_set_bus ( struct DLS_PLUGIN *plugin, gchar *agent_tech_id, gchar *commande )
-  { JsonNode *RootNode = Json_create ();
-    if (RootNode)
-     { Json_add_string ( RootNode, "commande", commande );
-       Agent_send_mqtt_api_message ( Agent, RootNode, FALSE, "SET_BUS/%s", agent_tech_id );
-       Json_unref(RootNode);
-     }
-  }
-/******************************************************************************************************************************/
 /* Dls_PID_reset: Reset les données calculées du PID                                                                          */
 /* Sortie : les bits somme et prev sont mis à 0                                                                               */
 /******************************************************************************************************************************/
