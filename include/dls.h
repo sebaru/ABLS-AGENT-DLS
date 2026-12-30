@@ -142,7 +142,10 @@
  extern void Dls_foreach_plugins_with_wr_lock ( void (*do_plugin) (struct DLS_PLUGIN *plugin, gpointer user_data), gpointer user_data );
  extern void Dls_plugin_publish_all_running_status ( void );
  extern void Dls_Acquitter_plugin ( gchar *tech_id );
- extern struct DLS_PLUGIN *Dls_get_plugin_by_tech_id ( gchar *tech_id );
+ /* Si le résultat est non NULL, appeler Dls_plugin_unlock après le dernier accès au plugin.
+    Ne pas prendre le verrou d'écriture de Dls_plugins_lock pendant cet emprunt. */
+ extern struct DLS_PLUGIN *Dls_plugin_get_with_lock ( gchar *tech_id );
+ extern void Dls_plugin_unlock ( void );
  extern void Dls_Save_Data_to_API ( struct DLS_PLUGIN *plugin );
 
  extern void Dls_Monitor_set ( gchar *tech_id, gboolean actif );

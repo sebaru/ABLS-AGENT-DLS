@@ -98,27 +98,32 @@
 /* Sortie: Néant                                                                                                              */
 /******************************************************************************************************************************/
  void Dls_plugin_publish_all_running_status ( void )
-  { Dls_foreach_plugins_with_rd_lock ( Dls_plugin_publish_all_running_status_cb, NULL ); }
+  { Dls_foreach_plugins_with_wr_lock ( Dls_plugin_publish_all_running_status_cb, NULL ); }
 /******************************************************************************************************************************/
-/* Dls_get_plugin_by_tech_id: Recupere le plugin depuis son tech_id                                                           */
+/* Dls_plugin_get_with_lock: Recherche un plugin par tech_id et protège sa durée de vie                                       */
 /* Entrée: Le tech_id du plugin a récupérer                                                                                   */
-/* Sortie: le plugin DLS ou NULL si besoin                                                                                    */
+/* Sortie: NULL sans verrou, ou le plugin avec le verrou de lecture à libérer via Dls_plugin_unlock                           */
 /******************************************************************************************************************************/
- struct DLS_PLUGIN *Dls_get_plugin_by_tech_id ( gchar *tech_id )
-  { struct DLS_PLUGIN *found = NULL;
-
-    g_rw_lock_reader_lock ( &Agent_vars->Dls_plugins_lock );
+ struct DLS_PLUGIN *Dls_plugin_get_with_lock ( gchar *tech_id )
+  { g_rw_lock_reader_lock ( &Agent_vars->Dls_plugins_lock );
     GSList *liste = Agent_vars->Dls_plugins;
     while (liste)
      { struct DLS_PLUGIN *plugin;
        plugin = (struct DLS_PLUGIN *)liste->data;
        if ( ! strcasecmp(plugin->tech_id, tech_id ) )
-        { found = plugin; break; }
+        { return(plugin); }
        liste = liste->next;
      }
     g_rw_lock_reader_unlock ( &Agent_vars->Dls_plugins_lock );
-    return(found);
+    return(NULL);
   }
+/******************************************************************************************************************************/
+/* Dls_plugin_unlock: Libère le verrou conservé par une recherche réussie via Dls_plugin_get_with_lock                         */
+/* Entrée: Néant                                                                                                             */
+/* Sortie: Néant                                                                                                             */
+/******************************************************************************************************************************/
+ void Dls_plugin_unlock ( void )
+  { g_rw_lock_reader_unlock ( &Agent_vars->Dls_plugins_lock ); }
 /******************************************************************************************************************************/
 /* Dls_take_plugin_by_tech_id: Recupere le plugin depuis son tech_id et le retire de la liste                                 */
 /* Entrée: Le tech_id du plugin a récupérer                                                                                   */
@@ -182,7 +187,7 @@
      { Info( __func__, FACILITY_PLUGIN, NULL, LOG_ERR, "tech_id is not valid or null.");
        return;
      }
-    struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
+    struct DLS_PLUGIN *plugin = Dls_plugin_get_with_lock ( tech_id );
     if (!plugin)
      { Info( __func__, FACILITY_PLUGIN, NULL, LOG_ERR, "Plugin '%s' not found", tech_id );
        return;
@@ -201,6 +206,7 @@
        Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_NOTICE, "'%s' disabled (%s)", plugin->tech_id, plugin->name );
      }
     Dls_plugin_publish_one_running_status ( plugin );
+    Dls_plugin_unlock();
   }
 /******************************************************************************************************************************/
 /* Dls_Save_CodeC_to_disk: Enregistre un codec sur le disque pour le tech_id en parametre                                     */
@@ -465,16 +471,17 @@
     GMutex *lock = &import_locks[g_str_hash ( tech_id ) % G_N_ELEMENTS ( import_locks )];
     g_mutex_lock ( lock );
 
-    struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
+    gboolean already_loaded = Dls_plugin_get_with_lock ( tech_id ) != NULL;
+    if (already_loaded) Dls_plugin_unlock();
     if (task->reload)
-     { if (plugin) Dls_Decharger_un_plugin ( tech_id );
+     { if (already_loaded) Dls_Decharger_un_plugin ( tech_id );
        if (g_unlink ( nom_fichier ) && errno != ENOENT)
         { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Cannot remove old plugin: %s", tech_id, strerror(errno) );
           Dls_plugin_send_running_status ( tech_id, "Cannot remove old plugin: %s", strerror(errno) );
           goto end;
         }
      }
-    else if (plugin) goto end;
+    else if (already_loaded) goto end;
 
     Info( __func__, FACILITY_PLUGIN, tech_id, LOG_INFO, "Importing plugin '%s'", tech_id );
     request = Json_create();
@@ -520,7 +527,7 @@
         { goto regenerate; }
      }
 
-    plugin = g_try_malloc0 ( sizeof (struct DLS_PLUGIN) );                    /* Création d'une nouvelle structure DLS_PLUGIN */
+    struct DLS_PLUGIN *plugin = g_try_malloc0 ( sizeof (struct DLS_PLUGIN) ); /* Création d'une nouvelle structure DLS_PLUGIN */
     if (!plugin)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id );
        Dls_plugin_send_running_status ( tech_id, "Cannot allocate plugin: memory error" );
@@ -668,7 +675,7 @@ agent_stopping:
     Dls_plugins_remap_all_alias();                     /*  Démapper les bits du plugin utilisés dans ceux qui tournent encore */
     Dls_plugin_publish_all_running_status ();                           /* Les plugins dépendants peuvent devenir Not mapped */
     Dls_Monitor_stop ( plugin );
-    Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_clear, NULL );            /* Plus aucune table ne doit référencer ses bits */
+    Dls_foreach_plugins_with_wr_lock ( Dls_Monitor_clear, NULL );            /* Plus aucune table ne doit référencer ses bits */
 
     Dls_Save_Data_to_API ( plugin );                                              /* Sauvegarde les valeurs des bits internes */
     gboolean unloaded = TRUE;
@@ -724,7 +731,7 @@ agent_stopping:
      { Info( __func__, FACILITY_PLUGIN, NULL, LOG_ERR, "tech_id is null.");
        return;
      }
-    struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
+    struct DLS_PLUGIN *plugin = Dls_plugin_get_with_lock ( tech_id );
     if (!plugin)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Plugin '%s' not found", tech_id );
        return;
@@ -733,5 +740,6 @@ agent_stopping:
     Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_NOTICE, "'%s' acquitté ('%s')", plugin->tech_id, plugin->shortname );
     struct DLS_DI *bit = Dls_data_DI_lookup ( plugin->tech_id, "OSYN_ACQUIT" );
     Dls_data_DI_set_pulse ( plugin, bit );
+    Dls_plugin_unlock();
   }
 /*----------------------------------------------------------------------------------------------------------------------------*/
