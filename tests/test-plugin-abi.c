@@ -197,19 +197,38 @@ static void check_import ( gint expected_api_abi, gboolean loaded )
     g_assert_cmpint ( vars.Dls_plugins != NULL, ==, loaded );
     if (loaded)
      { g_assert_null ( last_running_status );                 /* Au démarrage, le statut n'est publié qu'après le remap global */
-       struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( "TEST" );
+       g_assert_null ( Dls_plugin_get_with_lock ( "ABSENT" ) );
+       g_assert_true ( g_rw_lock_writer_trylock ( &vars.Dls_plugins_lock ) );
+       g_rw_lock_writer_unlock ( &vars.Dls_plugins_lock );
+
+       struct DLS_PLUGIN *plugin = Dls_plugin_get_with_lock ( "TEST" );
+       g_assert_nonnull ( plugin );
+       g_assert_false ( g_rw_lock_writer_trylock ( &vars.Dls_plugins_lock ) );
        g_assert_false ( plugin->is_alias_mapped );                     /* Au démarrage, seul le remap global mappe les alias */
+       Dls_plugin_unlock();
+       g_assert_true ( g_rw_lock_writer_trylock ( &vars.Dls_plugins_lock ) );
+       g_rw_lock_writer_unlock ( &vars.Dls_plugins_lock );
+
        Dls_plugins_remap_all_alias();
        Dls_plugin_publish_all_running_status();
+       plugin = Dls_plugin_get_with_lock ( "TEST" );
+       g_assert_nonnull ( plugin );
        g_assert_true ( plugin->is_alias_mapped );
        g_assert_false ( plugin->is_initialized );
+       Dls_plugin_unlock();
        g_assert_cmpstr ( last_running_status, ==, plugin_enabled ? "Running" : "Not running" );
        Dls_Activer_plugin ( "TEST", FALSE );
        g_assert_cmpstr ( last_running_status, ==, "Not running" );
-       g_assert_false ( Dls_get_plugin_by_tech_id ( "TEST" )->enable );
+       plugin = Dls_plugin_get_with_lock ( "TEST" );
+       g_assert_nonnull ( plugin );
+       g_assert_false ( plugin->enable );
+       Dls_plugin_unlock();
        Dls_Activer_plugin ( "TEST", TRUE );
        g_assert_cmpstr ( last_running_status, ==, "Running" );
-       g_assert_true ( Dls_get_plugin_by_tech_id ( "TEST" )->enable );
+       plugin = Dls_plugin_get_with_lock ( "TEST" );
+       g_assert_nonnull ( plugin );
+       g_assert_true ( plugin->enable );
+       Dls_plugin_unlock();
        Dls_Decharger_plugins();
        g_assert_cmpstr ( last_running_status, ==, "unloaded" );
        g_assert_null ( vars.Dls_plugins );
@@ -262,7 +281,7 @@ static void check_initial_import ( const gchar *matching )
 
     g_assert_cmpuint ( load_requests, ==, 1 );
     g_assert_cmpuint ( regeneration_requests, ==, 0 );
-    struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( "TEST" );
+    struct DLS_PLUGIN *plugin = Dls_plugin_get_with_lock ( "TEST" );
     g_assert_nonnull ( plugin );
     gint *remaps = dlsym ( plugin->handle, "remap_count" );
     gint *inits = dlsym ( plugin->handle, "init_count" );
@@ -280,18 +299,30 @@ static void check_initial_import ( const gchar *matching )
     g_assert_null ( vars.Thread_import_plugin_pool );
 
     *mapping_result = 0;
+    Dls_plugin_unlock();
     Dls_plugins_remap_all_alias();
     Dls_plugin_publish_all_running_status();
+    plugin = Dls_plugin_get_with_lock ( "TEST" );
+    g_assert_nonnull ( plugin );
     g_assert_false ( plugin->is_alias_mapped );
+    Dls_plugin_unlock();
     g_assert_cmpstr ( last_running_status, ==, "Not mapped" );
     Dls_Activer_plugin ( "TEST", FALSE );
     g_assert_cmpstr ( last_running_status, ==, "Not running" );
     Dls_Activer_plugin ( "TEST", TRUE );
     g_assert_cmpstr ( last_running_status, ==, "Not mapped" );
+    plugin = Dls_plugin_get_with_lock ( "TEST" );
+    g_assert_nonnull ( plugin );
+    mapping_result = dlsym ( plugin->handle, "mapping_result" );
+    g_assert_nonnull ( mapping_result );
     *mapping_result = 1;
+    Dls_plugin_unlock();
     Dls_plugins_remap_all_alias();
     Dls_plugin_publish_all_running_status();
+    plugin = Dls_plugin_get_with_lock ( "TEST" );
+    g_assert_nonnull ( plugin );
     g_assert_true ( plugin->is_alias_mapped );
+    Dls_plugin_unlock();
     g_assert_cmpstr ( last_running_status, ==, "Running" );
 
     sentinel.enable = TRUE;
@@ -311,10 +342,11 @@ static void check_initial_import ( const gchar *matching )
     g_assert_cmpuint ( regeneration_requests, ==, 0 );
     g_assert_true ( sentinel.is_alias_mapped );
     g_assert_true ( sentinel.is_initialized );
-    plugin = Dls_get_plugin_by_tech_id ( "TEST" );
+    plugin = Dls_plugin_get_with_lock ( "TEST" );
     g_assert_nonnull ( plugin );
     g_assert_true ( plugin->is_alias_mapped );
     g_assert_false ( plugin->is_initialized );
+    Dls_plugin_unlock();
     Dls_Decharger_un_plugin ( "TEST" );
     g_assert_false ( sentinel.is_alias_mapped );
     g_slist_free ( vars.Dls_plugins );

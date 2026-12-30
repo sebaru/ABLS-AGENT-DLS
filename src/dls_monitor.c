@@ -286,7 +286,7 @@
 /* Dls_Monitor_clear: Vide la table des bits modifiés d'un plugin                                                             */
 /* Entrée: le plugin                                                                                                          */
 /* Sortie: néant                                                                                                              */
-/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock, qui protège le plugin avec Dls_plugins_lock en lecture      */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_wr_lock, qui exclut les autres accès verrouillés au monitoring      */
 /******************************************************************************************************************************/
  void Dls_Monitor_clear ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { if (plugin && plugin->monitor_changed) g_hash_table_remove_all ( plugin->monitor_changed ); }
@@ -328,26 +328,28 @@
   { if (!tech_id)
      { Info( __func__, FACILITY_MONITOR, NULL, LOG_ERR, "tech_id is null." ); return; }
 
-    struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
+    struct DLS_PLUGIN *plugin = Dls_plugin_get_with_lock ( tech_id );
     if (!plugin)
      { Info( __func__, FACILITY_MONITOR, tech_id, LOG_ERR, "Plugin '%s' not found", tech_id ); return; }
 
     if (!actif)
-     { if (!plugin->is_monitored) return;
-       Info( __func__, FACILITY_MONITOR, plugin->tech_id, LOG_NOTICE,
-             "'%s' monitoring stopped ('%s')", plugin->tech_id, plugin->name );
-       Dls_Monitor_stop ( plugin );
-       return;
+     { if (plugin->is_monitored)
+        { Info( __func__, FACILITY_MONITOR, plugin->tech_id, LOG_NOTICE,
+                "'%s' monitoring stopped ('%s')", plugin->tech_id, plugin->name );
+          Dls_Monitor_stop ( plugin );
+        }
      }
-
-    plugin->monitor_until_top = Agent_get_top ( Agent ) + DLS_MONITOR_WATCHDOG_TOP;           /* Rearmement du chien de garde */
-    if (plugin->is_monitored) return;                                        /* Déjà actif: simple prolongation du monitoring */
-
-    plugin->monitor_changed = g_hash_table_new ( NULL, NULL );               /* Clé = pointeur du bit: ni hash ni egal custom */
-    plugin->is_monitored = TRUE;
-    Agent_vars->nbr_plugins_monitored++;
-    Info( __func__, FACILITY_MONITOR, plugin->tech_id, LOG_NOTICE,
-          "'%s' monitoring started ('%s')", plugin->tech_id, plugin->name );
-    Dls_Monitor_snapshot ( plugin );                                  /* Envoi du snapshot a l'API pour le premier monitoring */
+    else
+     { plugin->monitor_until_top = Agent_get_top ( Agent ) + DLS_MONITOR_WATCHDOG_TOP;        /* Rearmement du chien de garde */
+       if (!plugin->is_monitored)
+        { plugin->monitor_changed = g_hash_table_new ( NULL, NULL );         /* Clé = pointeur du bit: ni hash ni egal custom */
+          plugin->is_monitored = TRUE;
+          Agent_vars->nbr_plugins_monitored++;
+          Info( __func__, FACILITY_MONITOR, plugin->tech_id, LOG_NOTICE,
+                "'%s' monitoring started ('%s')", plugin->tech_id, plugin->name );
+          Dls_Monitor_snapshot ( plugin );                           /* Envoi du snapshot a l'API pour le premier monitoring */
+        }
+     }
+    Dls_plugin_unlock();
   }
 /*----------------------------------------------------------------------------------------------------------------------------*/

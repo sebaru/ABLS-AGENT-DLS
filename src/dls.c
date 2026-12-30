@@ -616,7 +616,7 @@
              else
               { gchar *tech_id = Json_get_string ( mqtt_api_message, "tech_id" );
                 if (String_is_valid_tech_id ( tech_id ))
-                 { struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
+                 { struct DLS_PLUGIN *plugin = Dls_plugin_get_with_lock ( tech_id );
                    if (plugin)
                     { if (plugin->restart)
                        { Info( __func__, "dls", plugin->tech_id, LOG_NOTICE,
@@ -627,6 +627,7 @@
                          Info( __func__, "dls", plugin->tech_id, LOG_NOTICE,
                                "RESTART: plugin '%s' restarting", plugin->tech_id );
                        }
+                      Dls_plugin_unlock();
                     }
                  }
               }
