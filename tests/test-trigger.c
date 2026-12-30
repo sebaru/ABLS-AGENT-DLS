@@ -31,7 +31,9 @@ int main ( void )
    struct DLS_TRIGGER other = {0};
    GSList own = { .data = &trigger };
    GSList other_list = { .data = &other };
-   struct DLS_PLUGIN owner = { .Dls_data_TRIGGER = &own, .handle = &owner, .enable = TRUE, .go = run_plugin };
+   struct DLS_PLUGIN owner = { .Dls_data_TRIGGER = &own, .handle = &owner,
+                               .is_alias_mapped = TRUE, .is_initialized = TRUE,
+                               .enable = TRUE, .go = run_plugin };
    struct DLS_PLUGIN producer = { .Dls_data_TRIGGER = &other_list };
    struct DLS_PLUGIN another_producer = {0};
 
