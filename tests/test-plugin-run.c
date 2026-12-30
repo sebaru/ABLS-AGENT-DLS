@@ -20,7 +20,7 @@ void Dls_data_MONO_set ( struct DLS_PLUGIN *plugin, struct DLS_MONO *bit, gboole
   { (void)plugin; if (bit) bit->etat = valeur; }
 void Dls_data_MESSAGE_set ( struct DLS_PLUGIN *plugin, struct DLS_MESSAGE *msg )
   { (void)plugin; (void)msg; }
-void Dls_data_TRIGGER_reset ( struct DLS_PLUGIN *plugin )
+void Dls_data_TRIGGER_apply ( struct DLS_PLUGIN *plugin )
   { (void)plugin; apply_count++; }
 void Dls_data_MESSAGE_apply ( struct DLS_PLUGIN *plugin )
   { (void)plugin; }

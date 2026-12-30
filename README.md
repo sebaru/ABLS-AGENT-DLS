@@ -94,10 +94,10 @@ once; non-retained publications do not remove them.
 
 ## DLS triggers
 
-Declare a trigger with `#define REQUEST <-> _TRIGGER;`. Other plugins can
-request it as an action on every run while the condition is true; the owner
-cannot request its own trigger and alone can read it as a condition. Requests
-are coalesced until the owner's next run, then cleared at its end. Pending
+Declare a trigger with `#define REQUEST <-> _TRIGGER;`. Any plugin, including
+the owner, can request it as an action on every run while the condition is true;
+only the owner can read it as a condition. Requests are coalesced and applied at
+the end of the owner's run, becoming visible during its next run. Pending
 requests are not saved across reloads or restarts. The API and agent must both
 support the same DLS ABI.
 

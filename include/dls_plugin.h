@@ -33,7 +33,7 @@
  #include <json-glib/json-glib.h>
 
  /* Must match the DLS ABI targeted by the API translator. */
- #define DLS_ABI_VERSION 7
+ #define DLS_ABI_VERSION 8
 
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
@@ -137,6 +137,8 @@
     gchar acronyme[DLS_NBR_CARAC_ACRONYME];
     gchar libelle[DLS_NBR_CARAC_LIBELLE];
     gboolean active;
+    gboolean next_active;
+    gboolean previous_next_active;
   };
 
  struct DLS_DO
@@ -328,8 +330,6 @@
  extern gboolean Dls_data_WATCHDOG_get ( struct DLS_WATCHDOG *bit );
  extern gint     Dls_data_WATCHDOG_get_time ( struct DLS_WATCHDOG *bit );
  extern void     Dls_data_WATCHDOG_set ( struct DLS_PLUGIN *plugin, struct DLS_WATCHDOG *bit, gboolean new_etat, gint consigne );
-
- extern void Dls_data_set_bus ( struct DLS_PLUGIN *plugin, gchar *agent_tech_id, gchar *commande );
 
  extern struct DLS_AI *Dls_data_AI_lookup ( gchar *tech_id, gchar *acronyme );
  extern gdouble  Dls_data_AI_get        ( struct DLS_AI *bit );

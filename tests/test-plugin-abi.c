@@ -334,6 +334,7 @@ int main ( void )
     gchar *matching = g_strdup_printf ( "unsigned int abi_version(void) { return %d; }", DLS_ABI_VERSION );
     gchar *mismatching = g_strdup_printf ( "unsigned int abi_version(void) { return %d; }", DLS_ABI_VERSION + 1 );
     check_plugin ( "MATCH", matching, TRUE );
+    check_plugin ( "PREVIOUS", "unsigned int abi_version(void) { return 5; }", FALSE );
     check_plugin ( "OLD", "", FALSE );
     check_plugin ( "WRONG", mismatching, FALSE );
     g_assert_true ( g_str_has_prefix ( last_running_status, "ABI mismatch:" ) );
