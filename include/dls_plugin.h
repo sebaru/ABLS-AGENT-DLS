@@ -33,7 +33,7 @@
  #include <json-glib/json-glib.h>
 
  /* Must match the DLS ABI targeted by the API translator. */
- #define DLS_ABI_VERSION 6
+ #define DLS_ABI_VERSION 7
 
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
@@ -137,6 +137,7 @@
     gchar acronyme[DLS_NBR_CARAC_ACRONYME];
     gchar libelle[DLS_NBR_CARAC_LIBELLE];
     gboolean active;
+    gboolean next_active;
   };
 
  struct DLS_DO

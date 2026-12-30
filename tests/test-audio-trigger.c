@@ -51,17 +51,19 @@ int main ( void )
 
     AUDIO_Send_to_zone ( "ZONE", "First" );
     AUDIO_Send_to_zone ( "ZONE", "Second" );
-    g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
+    g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
     g_assert_cmpuint ( sent, ==, 2 );
     g_assert_cmpuint ( missing, ==, 0 );
     g_assert_cmpstr ( last_topic, ==, "AUDIO_ZONE/ZONE" );
     g_assert_cmpstr ( last_message, ==, "Second" );
 
-    Dls_data_TRIGGER_reset ( &owner );
-    g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
+    Dls_data_TRIGGER_apply ( &owner );
+    g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
     AUDIO_Send_to_zone ( "ZONE", "Next turn" );
     g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
-    Dls_data_TRIGGER_reset ( &owner );
+    Dls_data_TRIGGER_apply ( &owner );
+    g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
+    Dls_data_TRIGGER_apply ( &owner );
 
     AUDIO_Send_to_zone ( "MISSING", "Still sent" );
     g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
@@ -74,6 +76,8 @@ int main ( void )
     g_strlcpy ( owner.tech_id, "AUDIO", sizeof owner.tech_id );
     audio_tech_id = NULL;
     AUDIO_Send_to_zone ( "ZONE", "Default" );
+    g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
+    Dls_data_TRIGGER_apply ( &owner );
     g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
     g_assert_cmpuint ( sent, ==, 5 );
     g_assert_cmpuint ( missing, ==, 1 );

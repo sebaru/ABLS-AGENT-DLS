@@ -503,11 +503,11 @@
         { Info( __func__, "dls", plugin->tech_id, LOG_INFO, "Send '_START' to '%s'", plugin->tech_id ); }
        plugin->go( plugin );                                                                            /* On appel le plugin */
      }
-    Dls_data_TRIGGER_reset ( plugin );
     Dls_data_MESSAGE_apply ( plugin );                                             /* Application des nouveaux etats messages */
     Dls_data_VISUEL_apply ( plugin );                                               /* Application des nouveaux etats visuels */
     Dls_data_WATCHDOG_apply ( plugin );
     Dls_data_STATUS_send_to_api ( plugin );                                      /* Envoi de l'etat des bits internes a l'API */
+    Dls_data_TRIGGER_apply ( plugin );
     plugin->restart = FALSE;
     gettimeofday( &tv_apres, NULL );
     plugin->conso+=Chrono( &tv_avant, &tv_apres );                                                         /* Ajoute la conso */
