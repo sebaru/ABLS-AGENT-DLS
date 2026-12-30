@@ -40,7 +40,6 @@
   { g_rw_lock_init ( &Agent_vars->Dls_plugins_lock );
     g_rw_lock_init ( &Agent_vars->Liste_DO_synchro );
     g_rw_lock_init ( &Agent_vars->Liste_AO_synchro );
-
     Agent_vars->Thread_import_plugin_pool = Run_thread_pool_init ( "dls_import_plugin", Dls_Importer_un_plugin, NULL,
                                                                     2*g_get_num_processors(), 0 );
 
@@ -99,7 +98,7 @@
      { Agent_vars->next_top_2hz = top + 5;
        Dls_data_MONO_set ( NULL, Agent_vars->sys_top_2hz, TRUE );
        Dls_data_BI_set   ( NULL, Agent_vars->sys_flipflop_2hz, !Dls_data_BI_get ( Agent_vars->sys_flipflop_2hz) );
-       if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins ( Dls_Monitor_flush, NULL );
+       if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_flush, NULL );
      }
     if (top >= Agent_vars->next_top_1sec)                                                              /* Toutes les secondes */
      { Agent_vars->next_top_1sec = top + 10;
@@ -119,7 +118,7 @@
      { Agent_vars->next_top_10sec = top + 100;
        Dls_data_MONO_set ( NULL, Agent_vars->sys_top_10sec, TRUE );
        Dls_data_BI_set ( NULL, Agent_vars->sys_mqtt_connected, Agent_is_mqtt_local_connected ( Agent ) );
-       if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins ( Dls_Monitor_watchdog, NULL );
+       if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_watchdog, NULL );
      }
     if (top >= Agent_vars->next_top_1min)                                                               /* Toutes les minutes */
      { Agent_vars->next_top_1min = top + 600;
@@ -134,7 +133,7 @@
 
     Dls_set_edge();
     Dls_set_cde_exterieure();
-    Dls_foreach_plugins ( Dls_run_plugin, NULL );                                 /* Fait tourner tous les plugins, un par un */
+    Dls_foreach_plugins_with_rd_lock ( Dls_run_plugin, NULL );                  /* Fait tourner tous les plugins, un par un */
     Dls_reset_edge();
     Dls_reset_cde_exterieure();
     Distribuer_outputs();
@@ -266,18 +265,6 @@
      }
   }
 /******************************************************************************************************************************/
-/* Dls_data_set_bus : Envoi un message sur le bus système                                                                     */
-/* Entrée : l'acronyme, le owner dls, un pointeur de raccourci, et les paramètres du message                                  */
-/******************************************************************************************************************************/
- void Dls_data_set_bus ( struct DLS_PLUGIN *plugin, gchar *agent_tech_id, gchar *commande )
-  { JsonNode *RootNode = Json_create ();
-    if (RootNode)
-     { Json_add_string ( RootNode, "commande", commande );
-       Agent_send_mqtt_api_message ( Agent, RootNode, FALSE, "SET_BUS/%s", agent_tech_id );
-       Json_unref(RootNode);
-     }
-  }
-/******************************************************************************************************************************/
 /* Dls_PID_reset: Reset les données calculées du PID                                                                          */
 /* Sortie : les bits somme et prev sont mis à 0                                                                               */
 /******************************************************************************************************************************/
@@ -318,40 +305,6 @@
               input->pid_somme_erreurs, variation_erreur
             );
     Dls_data_REGISTRE_set ( plugin, output, result );
-  }
-/******************************************************************************************************************************/
-/* Dls_sync_all_output: Envoi une synchronisation globale de toutes les sorties DO et AO                                      */
-/* Entrée : le Dls_tree correspondant                                                                                         */
-/* Sortie : rien                                                                                                              */
-/******************************************************************************************************************************/
- void Dls_sync_all_output ( gpointer user_data, struct DLS_PLUGIN *plugin )
-  { if (!plugin->handle) return;                                                 /* si plugin non chargé, on ne l'éxecute pas */
-    GSList *liste = plugin->Dls_data_DO;
-    while ( liste )                                                                                     /* Pour toutes les DO */
-     { struct DLS_DO *bit = liste->data;
-       JsonNode *RootNode = Json_create ();
-       if (RootNode)
-        { Dls_DO_to_json ( RootNode, bit );
-          g_rw_lock_writer_lock ( &Agent_vars->Liste_DO_synchro );
-          Agent_vars->Liste_DO = g_slist_append ( Agent_vars->Liste_DO, RootNode );
-          g_rw_lock_writer_unlock ( &Agent_vars->Liste_DO_synchro );
-        }
-       else Info( __func__, "dls", NULL, LOG_ERR, "JSon RootNode creation failed" );
-       liste = g_slist_next ( liste );
-     }
-    liste = plugin->Dls_data_AO;
-    while ( liste )                                                                                     /* Pour toutes les AO */
-     { struct DLS_AO *bit = liste->data;
-       JsonNode *RootNode = Json_create ();
-       if (RootNode)
-        { Dls_AO_to_json ( RootNode, bit );
-          g_rw_lock_writer_lock ( &Agent_vars->Liste_AO_synchro );
-          Agent_vars->Liste_AO = g_slist_append ( Agent_vars->Liste_AO, RootNode );
-          g_rw_lock_writer_unlock ( &Agent_vars->Liste_AO_synchro );
-        }
-       else Info( __func__, "dls", NULL, LOG_ERR, "JSon RootNode creation failed" );
-       liste = g_slist_next ( liste );
-     }
   }
 /******************************************************************************************************************************/
 /* Dls_data_STATUS_send_to_api: publie l'etat des bits internes utilise par les badges                                        */
@@ -466,14 +419,13 @@
     Json_unref ( RootNode );
   }
 /******************************************************************************************************************************/
-/* Dls_run_plugin: Fait tourner les DLS synoptique en parametre                                                               */
+/* Dls_run_plugin: Met à jour l'état interne et appelle Init si mappé, puis Go si activé                                      */
 /* Entrée : le plugin DLS correspondant                                                                                       */
 /* Sortie : rien                                                                                                              */
-/* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock; le remap (écriture) ne peut pas s'exécuter en parallèle     */
 /******************************************************************************************************************************/
  void Dls_run_plugin ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { struct timeval tv_avant, tv_apres;
-    if (!plugin->handle) return;                                                 /* si plugin non chargé, on ne l'éxecute pas */
 
 /*--------------------------------------------- Calcul des bits internals ----------------------------------------------------*/
     gboolean bit_comm_module = TRUE;
@@ -510,17 +462,23 @@
 
 /*----------------------------------------------- Lancement du plugin --------------------------------------------------------*/
     gettimeofday( &tv_avant, NULL );
-    if (plugin->enable && plugin->go)                                                  /* Si plugin enabled ET fonction go ok */
-     { if(plugin->restart)
-        { Info( __func__, "dls", plugin->tech_id, LOG_INFO, "Send '_START' to '%s'", plugin->tech_id ); }
-       plugin->go( plugin );                                                                            /* On appel le plugin */
+    if (plugin->is_alias_mapped)
+     { if (!plugin->is_initialized)
+        { plugin->init ( plugin );
+          plugin->is_initialized = TRUE;
+        }
+       if (plugin->enable)
+        { if(plugin->restart)
+           { Info( __func__, "dls", plugin->tech_id, LOG_INFO, "Send '_START' to '%s'", plugin->tech_id ); }
+          plugin->go( plugin );                                                                            /* On appel le plugin */
+        }
+       plugin->restart = FALSE;
      }
-    Dls_data_TRIGGER_reset ( plugin );
     Dls_data_MESSAGE_apply ( plugin );                                             /* Application des nouveaux etats messages */
     Dls_data_VISUEL_apply ( plugin );                                               /* Application des nouveaux etats visuels */
     Dls_data_WATCHDOG_apply ( plugin );
     Dls_data_STATUS_send_to_api ( plugin );                                      /* Envoi de l'etat des bits internes a l'API */
-    plugin->restart = FALSE;
+    Dls_data_TRIGGER_apply ( plugin );
     gettimeofday( &tv_apres, NULL );
     plugin->conso+=Chrono( &tv_avant, &tv_apres );                                                         /* Ajoute la conso */
   }
@@ -571,7 +529,7 @@
     Agent_send_comm_to_master ( Agent, TRUE );
     Agent_status_push ( Agent, "D.L.S Running" );
 
-    while(Agent_is_running ( Agent ))                                              /* On tourne tant que necessaire */
+    while(Agent_is_running ( Agent ))                                                        /* On tourne tant que necessaire */
      { Agent_loop ( Agent );                                             /* Loop sur l'agent pour mettre a jour la telemetrie */
 /****************************************************** Ecoute du master ******************************************************/
        JsonNode *mqtt_local_message;
@@ -636,12 +594,14 @@
            }
           else if ( Mqtt_topic_is ( mqtt_api_message, 4, "+", "DLS", "RELOAD", "+" ) )
            { gchar *target = Mqtt_get_topic_lvl ( mqtt_api_message, 3 );
-             Dls_Reload_un_plugin ( target );                                            /* Use thread_pool donc non bloquant */
+             if (!String_is_valid_tech_id ( target ))
+              { Info ( __func__, "dls", Agent_get_tech_id ( Agent ), LOG_ERR, "DLS/RELOAD: missing or invalid tech_id" ); }
+             else Dls_Reload_un_plugin ( target );                                            /* Use thread_pool donc non bloquant */
            }
           else if ( Mqtt_topic_is ( mqtt_api_message, 3, "+", "DLS", "SET" ) )
             { gboolean tech_id_valid, enable_valid;
-              gchar *tech_id = Json_check_and_get_string ( mqtt_api_message, "tech_id", &tech_id_valid );
-              gboolean enable = Json_check_and_get_bool ( mqtt_api_message, "enable", &enable_valid );
+              gchar *tech_id  = Json_check_and_get_string ( mqtt_api_message, "tech_id", &tech_id_valid );
+              gboolean enable = Json_check_and_get_bool   ( mqtt_api_message, "enable", &enable_valid );
               if (!tech_id_valid || !enable_valid || !String_is_valid_tech_id ( tech_id ))
               { Info ( __func__, "dls", Agent_get_tech_id ( Agent ), LOG_ERR, "DLS/SET: missing or invalid tech_id/enable" ); }
               else Dls_Activer_plugin ( tech_id, enable );
@@ -654,16 +614,19 @@
              else if (!Json_has_member ( mqtt_api_message, "tech_id" ))
               { Info( __func__, "dls", Agent_get_tech_id ( Agent ), LOG_ERR, "RESTART: 'tech_id' is missing. Dropping." ); }
              else
-              { struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( Json_get_string ( mqtt_api_message, "tech_id" ) );
-                if (plugin)
-                 { if (plugin->restart)
-                    { Info( __func__, "dls", plugin->tech_id, LOG_NOTICE,
-                            "RESTART: plugin '%s' is already restarting", plugin->tech_id );
-                    }
-                   else
-                    { plugin->restart = TRUE;
-                      Info( __func__, "dls", plugin->tech_id, LOG_NOTICE,
-                            "RESTART: plugin '%s' restarting", plugin->tech_id );
+              { gchar *tech_id = Json_get_string ( mqtt_api_message, "tech_id" );
+                if (String_is_valid_tech_id ( tech_id ))
+                 { struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
+                   if (plugin)
+                    { if (plugin->restart)
+                       { Info( __func__, "dls", plugin->tech_id, LOG_NOTICE,
+                               "RESTART: plugin '%s' is already restarting", plugin->tech_id );
+                       }
+                      else
+                       { plugin->restart = TRUE;
+                         Info( __func__, "dls", plugin->tech_id, LOG_NOTICE,
+                               "RESTART: plugin '%s' restarting", plugin->tech_id );
+                       }
                     }
                  }
               }
@@ -686,7 +649,7 @@
                       Json_get_string ( mqtt_api_message, "old_audio_zone_name" ),
                       Json_get_string ( mqtt_api_message, "audio_zone_name" ),
                       Json_get_string ( mqtt_api_message, "description" ) );
-                Dls_foreach_plugins ( Dls_plugin_update_audio_zone, mqtt_api_message );
+                Dls_foreach_plugins_with_rd_lock ( Dls_plugin_update_audio_zone, mqtt_api_message );
               }
            }
           else if ( Mqtt_topic_is ( mqtt_api_message, 3, "+", "SYNOPTIQUE", "CLIC" ) )

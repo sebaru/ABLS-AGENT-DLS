@@ -81,22 +81,24 @@
   }
 
 /******************************************************************************************************************************/
-/* Dls_data_TRIGGER_set_pulse: Active une demande d'impulsion                                                                 */
+/* Dls_data_TRIGGER_set_pulse: Prépare une impulsion pour le prochain apply propriétaire                                      */
 /* Entrées: le plugin demandeur et le trigger                                                                                 */
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/
  void Dls_data_TRIGGER_set_pulse ( struct DLS_PLUGIN *plugin, struct DLS_TRIGGER *bit )
-  { if (bit) bit->active = TRUE;
+  { if (bit) bit->next_active = TRUE;
   }
 
 /******************************************************************************************************************************/
-/* Dls_data_TRIGGER_reset: Efface les impulsions à la fin du run propriétaire                                                 */
-/* Entrée: le plugin propriétaire                                                                                            */
+/* Dls_data_TRIGGER_apply: N'active le trigger que sur front montant de la demande                                            */
+/* Entrée: le plugin propriétaire                                                                                             */
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/
- void Dls_data_TRIGGER_reset ( struct DLS_PLUGIN *plugin )
+ void Dls_data_TRIGGER_apply ( struct DLS_PLUGIN *plugin )
   { for (GSList *liste = plugin->Dls_data_TRIGGER; liste; liste = liste->next)
      { struct DLS_TRIGGER *bit = liste->data;
-       bit->active = FALSE;
+       bit->active = bit->next_active && !bit->previous_next_active;
+       bit->previous_next_active = bit->next_active;
+       bit->next_active = FALSE;
      }
   }

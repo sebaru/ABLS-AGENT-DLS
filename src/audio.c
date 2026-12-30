@@ -59,7 +59,7 @@
 /******************************************************************************************************************************/
 /* Dls_plugin_update_audio_zone: Renomme la zone audio des messages d'un plugin                                               */
 /* Entrée: le plugin, et le payload DLS/AUDIO_ZONE/RENAME (old_audio_zone_name, audio_zone_name)                              */
-/* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock, qui protège le plugin avec Dls_plugins_lock en lecture      */
 /******************************************************************************************************************************/
  void Dls_plugin_update_audio_zone ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { JsonNode *request = user_data;

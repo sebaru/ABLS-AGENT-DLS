@@ -51,7 +51,7 @@
 /* Archive_run: Gere l'archivage des bits internes le necessitant                                                             */
 /* Entrée : le plugin a traiter                                                                                               */
 /* Sortie : rien                                                                                                              */
-/* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock, qui protège le plugin avec Dls_plugins_lock en lecture      */
 /******************************************************************************************************************************/
  static void Archive_run ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { if (!plugin) return;
@@ -137,10 +137,10 @@
      }
   }
 /******************************************************************************************************************************/
-/* Archive_all_thread: Gere l'archivage des bits internes le necessitant                                                       */
+/* Archive_all_thread: Gere l'archivage des bits internes le necessitant                                                      */
 /* Entrée : le plugin a traiter                                                                                               */
 /* Sortie : rien                                                                                                              */
 /******************************************************************************************************************************/
  void Archive_all_thread ( void )
-  { Dls_foreach_plugins ( Archive_run, NULL ); }                                       /* Archivage au mieux toutes les minutes */
+  { Dls_foreach_plugins_with_rd_lock ( Archive_run, NULL ); }                      /* Archivage au mieux toutes les minutes */
 /*----------------------------------------------------------------------------------------------------------------------------*/

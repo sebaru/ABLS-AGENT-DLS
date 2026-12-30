@@ -103,6 +103,19 @@ if(BUILD_TESTING)
     ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES} ${CMAKE_DL_LIBS})
   add_test(NAME plugin-abi COMMAND test-plugin-abi)
 
+  add_executable(test-plugin-run tests/test-plugin-run.c)
+  target_include_directories(test-plugin-run PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${GLIB_INCLUDE_DIRS}
+    ${JSON_GLIB_INCLUDE_DIRS}
+    ${ABLS_LIBS_INCLUDE_DIRS}
+    ${ABLS_AGENT_LIBS_INCLUDE_DIRS})
+  target_compile_options(test-plugin-run PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(test-plugin-run PRIVATE -Wl,--gc-sections)
+  target_link_libraries(test-plugin-run PRIVATE
+    ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES})
+  add_test(NAME plugin-run COMMAND test-plugin-run)
+
   add_executable(test-watchdog-apply
     tests/test-watchdog-apply.c
     src/The_dls_WATCHDOG.c
@@ -129,7 +142,7 @@ if(BUILD_TESTING)
     ${ABLS_AGENT_LIBS_INCLUDE_DIRS})
   target_compile_options(test-trigger PRIVATE -ffunction-sections -fdata-sections)
   target_link_options(test-trigger PRIVATE -Wl,--gc-sections)
-  target_link_libraries(test-trigger PRIVATE ${GLIB_LIBRARIES})
+  target_link_libraries(test-trigger PRIVATE ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES})
   add_test(NAME trigger COMMAND test-trigger)
 
   add_executable(test-audio-trigger tests/test-audio-trigger.c src/audio.c src/The_dls_TRIGGER.c)

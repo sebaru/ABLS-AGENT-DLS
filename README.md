@@ -34,24 +34,31 @@ Publish to `<domain_uuid>/DLS/RELOAD/<tech_id>` to reload a plugin. The target
 comes from the topic; no payload is required and a payload `tech_id` is ignored.
 Empty targets and extra topic levels are rejected.
 
-Initial imports use a temporary `Run_thread_pool` queue. Each imported plugin
-resolves its own aliases and runs `Init`. The agent waits for all initial import
-tasks to finish, destroys the temporary pool, and remaps all plugins before
-starting DLS cycles. Failed imports or pending API regenerations do not delay
-startup further.
+Initial imports use a temporary `Run_thread_pool` queue. The agent waits for
+the initial tasks and destroys the temporary pool, then remaps all plugins
+once before starting DLS cycles. Individual startup imports do not remap.
 
-MQTT reloads use a separate permanent pool and retain the global remap followed
-by the imported plugin's `Init`. The agent drains this pool before unloading
-plugins at shutdown.
+MQTT reloads use a separate permanent pool and remap all plugins after loading
+or removing a plugin, then republish only the statuses that changed (for
+example, dependents becoming `Not mapped`). Each plugin stores the result of
+`remap_all_alias`.
+Once mapped, `Init` runs once on the next cycle, even if the plugin is
+disabled. `Go` runs only if the plugin is both mapped and enabled. Internal
+status calculations and end-of-cycle processing continue in either case.
+Losing and recovering an alias does not repeat `Init`; reloading the plugin
+does. A pending restart is cleared on the first mapped cycle, even if the
+plugin is disabled; it is kept only while aliases are missing.
+The agent drains the pool before unloading plugins at shutdown.
 Deploy with an `abls-libs` version where `Run_thread_pool_push` returns `FALSE`
 only when the task was not queued: the agent frees rejected tasks.
 
 The API translator, running agent and compiled plugin must use the same
-`DLS_ABI_VERSION`. During initial loading, the agent can request regeneration
-for an old or incompatible plugin. Every successful API compilation publishes
-the same MQTT reload, whether requested by a user or an agent. The agent
-rebuilds the plugin locally on that notification and checks its ABI before
-activation. A failed MQTT reload does not request another API compilation.
+`DLS_ABI_VERSION`. At startup, missing plugin source, failure to write or
+compile it, or a `.so` rejected by the loader (old or incompatible ABI,
+missing symbol) triggers a regeneration request. A successful API
+compilation publishes an MQTT reload. The agent rebuilds the plugin locally
+on that notification and checks its ABI before activation. A failed MQTT
+reload does not request another API compilation.
 An API/agent mismatch or an unavailable API prevents loading; cached metadata
 is not used for this check.
 
@@ -70,9 +77,10 @@ Deploy the API and DLS agent together when migrating from the old
 The agent publishes `{"running_status":"..."}` on
 `<domain_uuid>/DLS_STATUS/<tech_id>`, without retain. Internal status-bit
 updates on that topic also use `retain=false`.
-`Running` is reported after successful loading and initialization of an enabled
-plugin, not after its first execution. Disabled plugins report `not running`;
-clean unloads report `stopped`, including at agent shutdown. Load failures
+`Running` means the plugin is enabled and its aliases are mapped; it may be
+reported before `Init` or the first `Go`. Enabled plugins with missing aliases
+report `Not mapped`. Disabled plugins report `Not running`;
+clean unloads report `unloaded`, including at agent shutdown. Load failures
 report their cause (API, compiler, ABI, or missing
 symbol). Status strings are limited to 128 UTF-8 characters; logs keep full
 diagnostics. `<domain_uuid>/DLS/SET` with `{tech_id, enable}` changes activation
@@ -86,10 +94,10 @@ once; non-retained publications do not remove them.
 
 ## DLS triggers
 
-Declare a trigger with `#define REQUEST <-> _TRIGGER;`. Other plugins can
-request it as an action on every run while the condition is true; the owner
-cannot request its own trigger and alone can read it as a condition. Requests
-are coalesced until the owner's next run, then cleared at its end. Pending
+Declare a trigger with `#define REQUEST <-> _TRIGGER;`. Any plugin, including
+the owner, can request it as an action on every run while the condition is true;
+only the owner can read it as a condition. Requests are coalesced and applied at
+the end of the owner's run, becoming visible during its next run. Pending
 requests are not saved across reloads or restarts. The API and agent must both
 support the same DLS ABI.
 
