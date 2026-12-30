@@ -62,7 +62,7 @@ int main ( void )
     AUDIO_Send_to_zone ( "ZONE", "Next turn" );
     g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
     Dls_data_TRIGGER_apply ( &owner );
-    g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
+    g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
     Dls_data_TRIGGER_apply ( &owner );
 
     AUDIO_Send_to_zone ( "MISSING", "Still sent" );

@@ -51,11 +51,11 @@ int main ( void )
    request_during_run = TRUE;
    Dls_run_plugin ( &owner, NULL );
    g_assert_true ( observed_during_run );
-   g_assert_true ( Dls_data_TRIGGER_get ( &trigger ) );
+   g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
 
    request_during_run = FALSE;
    Dls_run_plugin ( &owner, NULL );
-   g_assert_true ( observed_during_run );
+   g_assert_false ( observed_during_run );
    g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
 
    request_during_run = TRUE;

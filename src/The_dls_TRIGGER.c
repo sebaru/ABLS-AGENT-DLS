@@ -90,14 +90,15 @@
   }
 
 /******************************************************************************************************************************/
-/* Dls_data_TRIGGER_apply: Applique les demandes à la fin du run propriétaire                                                */
-/* Entrée: le plugin propriétaire                                                                                            */
+/* Dls_data_TRIGGER_apply: N'active le trigger que sur front montant de la demande                                            */
+/* Entrée: le plugin propriétaire                                                                                             */
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/
  void Dls_data_TRIGGER_apply ( struct DLS_PLUGIN *plugin )
   { for (GSList *liste = plugin->Dls_data_TRIGGER; liste; liste = liste->next)
      { struct DLS_TRIGGER *bit = liste->data;
-       bit->active = bit->next_active;
+       bit->active = bit->next_active && !bit->previous_next_active;
+       bit->previous_next_active = bit->next_active;
        bit->next_active = FALSE;
      }
   }
