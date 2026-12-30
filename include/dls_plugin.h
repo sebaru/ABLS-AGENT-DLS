@@ -33,7 +33,7 @@
  #include <json-glib/json-glib.h>
 
  /* Must match the DLS ABI targeted by the API translator. */
- #define DLS_ABI_VERSION 5
+ #define DLS_ABI_VERSION 7
 
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
@@ -223,6 +223,9 @@
     guint syn_id;
     guint dls_id;
     gboolean enable;
+    gboolean is_alias_mapped;
+    gboolean is_initialized;
+    const gchar *running_status;
 
     GSList *Dls_data_BI;
     GSList *Dls_data_MONO;
@@ -248,7 +251,7 @@
     void (*go)(struct DLS_PLUGIN *);
     gdouble conso;
     gchar *(*version)(void);
-    void (*remap_all_alias)(struct DLS_PLUGIN *);
+    gboolean (*remap_all_alias)(struct DLS_PLUGIN *);
     void (*init)(struct DLS_PLUGIN *);
 
     gboolean restart;                                   /* 1 si les bits internes "start" du plugins doivent etre positionnés */

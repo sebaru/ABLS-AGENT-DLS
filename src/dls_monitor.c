@@ -233,7 +233,7 @@
 /* Dls_Monitor_flush: Envoie à l'API les bits modifiés depuis le dernier appel. Appelé au top 2Hz                             */
 /* Entrée: le plugin                                                                                                          */
 /* Sortie: néant                                                                                                              */
-/* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock, qui protège le plugin avec Dls_plugins_lock en lecture      */
 /******************************************************************************************************************************/
  void Dls_Monitor_flush ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { if (!(plugin && plugin->is_monitored && plugin->monitor_changed)) return;
@@ -286,7 +286,7 @@
 /* Dls_Monitor_clear: Vide la table des bits modifiés d'un plugin                                                             */
 /* Entrée: le plugin                                                                                                          */
 /* Sortie: néant                                                                                                              */
-/* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock, qui protège le plugin avec Dls_plugins_lock en lecture      */
 /******************************************************************************************************************************/
  void Dls_Monitor_clear ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { if (plugin && plugin->monitor_changed) g_hash_table_remove_all ( plugin->monitor_changed ); }
@@ -309,7 +309,7 @@
 /* Dls_Monitor_watchdog: Coupe le monitoring si l'API ne l'a pas relancé. Appelé toutes les 10 secondes                       */
 /* Entrée: le plugin                                                                                                          */
 /* Sortie: néant                                                                                                              */
-/* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock, qui protège le plugin avec Dls_plugins_lock en lecture      */
 /******************************************************************************************************************************/
  void Dls_Monitor_watchdog ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { if (!(plugin && plugin->is_monitored)) return;

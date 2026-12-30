@@ -52,11 +52,11 @@
  static GMutex import_locks[64];
 
 /******************************************************************************************************************************/
-/* Dls_running_status_publish: Publie l'etat d'execution courant d'un plugin                                                  */
+/* Dls_plugin_send_running_status: Publie l'etat d'execution courant d'un plugin                                              */
 /* Entrée: le tech_id du plugin, le format du statut et ses arguments                                                          */
 /* Sortie: Néant                                                                                                              */
 /******************************************************************************************************************************/
- static void Dls_running_status_publish ( const gchar *tech_id, const gchar *format, ... )
+ static void Dls_plugin_send_running_status ( const gchar *tech_id, const gchar *format, ... )
   { va_list args;
     va_start ( args, format );
     gchar *message = g_strdup_vprintf ( format, args );
@@ -72,7 +72,33 @@
     g_free ( status );
     g_free ( message );
   }
-
+/******************************************************************************************************************************/
+/* Dls_plugin_publish_one_running_status: Publie l'etat d'execution effectif du plugin en parametre, s'il a évolué            */
+/* Entrée: le plugin, protege contre les modifications concurrentes                                                           */
+/* Sortie: Néant                                                                                                              */
+/******************************************************************************************************************************/
+ static void Dls_plugin_publish_one_running_status ( struct DLS_PLUGIN *plugin )
+  { const gchar *new_running_status = !plugin->enable ? "Not running" :
+                                      !plugin->is_alias_mapped ? "Not mapped" : "Running";
+    if (new_running_status != plugin->running_status)
+     { plugin->running_status = new_running_status;
+       Dls_plugin_send_running_status ( plugin->tech_id, "%s", new_running_status );
+     }
+  }
+/******************************************************************************************************************************/
+/* Dls_plugin_publish_all_running_status_cb: Publie l'etat d'execution effectif du plugin en parametre, s'il a évolué         */
+/* Entrée: le plugin, protege contre les modifications concurrentes                                                           */
+/* Sortie: Néant                                                                                                              */
+/******************************************************************************************************************************/
+ static void Dls_plugin_publish_all_running_status_cb ( struct DLS_PLUGIN *plugin, gpointer user_data )
+  { Dls_plugin_publish_one_running_status ( plugin ); }
+/******************************************************************************************************************************/
+/* Dls_plugin_publish_all_running_status: Publie l'etat d'execution effectif de tous les plugins                              */
+/* Entrée: Néant                                                                                                              */
+/* Sortie: Néant                                                                                                              */
+/******************************************************************************************************************************/
+ void Dls_plugin_publish_all_running_status ( void )
+  { Dls_foreach_plugins_with_rd_lock ( Dls_plugin_publish_all_running_status_cb, NULL ); }
 /******************************************************************************************************************************/
 /* Dls_get_plugin_by_tech_id: Recupere le plugin depuis son tech_id                                                           */
 /* Entrée: Le tech_id du plugin a récupérer                                                                                   */
@@ -94,12 +120,33 @@
     return(found);
   }
 /******************************************************************************************************************************/
-/* Dls_foreach_plugins: Parcours les plugins et applique la fonction passée en paramètre                                      */
+/* Dls_take_plugin_by_tech_id: Recupere le plugin depuis son tech_id et le retire de la liste                                 */
+/* Entrée: Le tech_id du plugin a récupérer                                                                                   */
+/* Sortie: le plugin DLS ou NULL si besoin                                                                                    */
+/******************************************************************************************************************************/
+ static struct DLS_PLUGIN *Dls_take_plugin_by_tech_id ( gchar *tech_id )
+  { struct DLS_PLUGIN *found = NULL;
+
+    g_rw_lock_writer_lock ( &Agent_vars->Dls_plugins_lock );
+    GSList *liste = Agent_vars->Dls_plugins;
+    while (liste)
+     { struct DLS_PLUGIN *plugin;
+       plugin = (struct DLS_PLUGIN *)liste->data;
+       if ( ! strcasecmp(plugin->tech_id, tech_id ) )
+        { found = plugin; break; }
+       liste = liste->next;
+     }
+    if(found) { Agent_vars->Dls_plugins = g_slist_remove(Agent_vars->Dls_plugins, found); }
+    g_rw_lock_writer_unlock ( &Agent_vars->Dls_plugins_lock );
+    return(found);
+  }
+/******************************************************************************************************************************/
+/* Dls_foreach_plugins_with_rd_lock: Parcours les plugins et applique la fonction passée en paramètre                         */
 /* Entrée : la fonction à appliquer à chaque plugin, et le user_data à lui transmettre                                        */
 /* Sortie : rien                                                                                                              */
 /* Synchronisation: conserve Dls_plugins_lock en lecture pendant chaque appel du callback                                     */
 /******************************************************************************************************************************/
- void Dls_foreach_plugins ( void (*do_plugin) (struct DLS_PLUGIN *plugin, gpointer user_data), gpointer user_data )
+ void Dls_foreach_plugins_with_rd_lock ( void (*do_plugin) (struct DLS_PLUGIN *plugin, gpointer user_data), gpointer user_data )
   { g_rw_lock_reader_lock ( &Agent_vars->Dls_plugins_lock );
     GSList *liste = Agent_vars->Dls_plugins;
     while (liste)
@@ -110,13 +157,29 @@
     g_rw_lock_reader_unlock ( &Agent_vars->Dls_plugins_lock );
   }
 /******************************************************************************************************************************/
+/* Dls_foreach_plugins_with_wr_lock: Parcours les plugins en excluant tout autre accès à la liste                             */
+/* Entrée : la fonction à appliquer à chaque plugin, et le user_data à lui transmettre                                        */
+/* Sortie : rien                                                                                                              */
+/* Synchronisation: conserve Dls_plugins_lock en écriture pendant chaque appel du callback                                    */
+/******************************************************************************************************************************/
+ void Dls_foreach_plugins_with_wr_lock ( void (*do_plugin) (struct DLS_PLUGIN *plugin, gpointer user_data), gpointer user_data )
+  { g_rw_lock_writer_lock ( &Agent_vars->Dls_plugins_lock );
+    GSList *liste = Agent_vars->Dls_plugins;
+    while (liste)
+     { struct DLS_PLUGIN *plugin = liste->data;
+       do_plugin( plugin, user_data );
+       liste = liste->next;
+     }
+    g_rw_lock_writer_unlock ( &Agent_vars->Dls_plugins_lock );
+  }
+/******************************************************************************************************************************/
 /* Dls_Activer_plugin: Active ou désactive un plugin                                                                          */
 /* Entrée: le tech_id du plugin et son état d'activation                                                                      */
 /* Sortie: Rien                                                                                                               */
 /******************************************************************************************************************************/
  void Dls_Activer_plugin ( gchar *tech_id, gboolean actif )
-  { if (!tech_id)
-     { Info( __func__, FACILITY_PLUGIN, NULL, LOG_ERR, "tech_id is null.");
+  { if (!String_is_valid_tech_id ( tech_id ))
+     { Info( __func__, FACILITY_PLUGIN, NULL, LOG_ERR, "tech_id is not valid or null.");
        return;
      }
     struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id ( tech_id );
@@ -137,7 +200,7 @@
        plugin->start_date = 0;
        Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_NOTICE, "'%s' disabled (%s)", plugin->tech_id, plugin->name );
      }
-    Dls_running_status_publish ( plugin->tech_id, "%s", actif ? "Running" : "not running" );
+    Dls_plugin_publish_one_running_status ( plugin );
   }
 /******************************************************************************************************************************/
 /* Dls_Save_CodeC_to_disk: Enregistre un codec sur le disque pour le tech_id en parametre                                     */
@@ -154,13 +217,13 @@
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_WARNING, "Open file '%s' for write failed (%s)",
              source_file, strerror(errno) );
        if (id_fichier >= 0) close(id_fichier);
-       Dls_running_status_publish ( tech_id, "Cannot open plugin source for writing" );
+       Dls_plugin_send_running_status ( tech_id, "Cannot open plugin source for writing" );
        return(FALSE);
      }
     if (ftruncate ( id_fichier, 0 ) != 0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Truncate file '%s' failed (%s)", source_file, strerror(errno) );
        close ( id_fichier );
-       Dls_running_status_publish ( tech_id, "Cannot truncate plugin source" );
+       Dls_plugin_send_running_status ( tech_id, "Cannot truncate plugin source" );
        return(FALSE);
      }
 
@@ -172,14 +235,14 @@
         { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Write to file '%s' failed (%s)",
                 source_file, count < 0 ? strerror(errno) : "short write" );
           close ( id_fichier );
-          Dls_running_status_publish ( tech_id, "Cannot write plugin source" );
+          Dls_plugin_send_running_status ( tech_id, "Cannot write plugin source" );
           return(FALSE);
         }
        written += count;
      }
     if (close ( id_fichier ) != 0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Close file '%s' failed (%s)", source_file, strerror(errno) );
-       Dls_running_status_publish ( tech_id, "Cannot close plugin source" );
+       Dls_plugin_send_running_status ( tech_id, "Cannot close plugin source" );
        return(FALSE);
      }
     Info( __func__, FACILITY_PLUGIN, tech_id, LOG_DEBUG, "Write %zu bytes to file '%s' OK.", taille_codec, source_file );
@@ -203,7 +266,7 @@
     gint pidgcc = fork();
     if (pidgcc<0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_WARNING, "Fils: envoi erreur Fork GCC '%s'", tech_id );
-       Dls_running_status_publish ( tech_id, "Cannot start compiler: %s", strerror(errno) );
+       Dls_plugin_send_running_status ( tech_id, "Cannot start compiler: %s", strerror(errno) );
        Agent_status_pop ( Agent, status_handle );
        return(FALSE);
      }
@@ -224,7 +287,7 @@
     do { waited = waitpid ( pidgcc, &wcode, 0 ); } while (waited < 0 && errno == EINTR);
     if (waited < 0)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Waiting for gcc failed: %s", strerror(errno) );
-       Dls_running_status_publish ( tech_id, "Cannot wait for compiler: %s", strerror(errno) );
+       Dls_plugin_send_running_status ( tech_id, "Cannot wait for compiler: %s", strerror(errno) );
        Agent_status_pop ( Agent, status_handle );
        return(FALSE);
      }
@@ -233,7 +296,7 @@
     if (gcc_return_code != 0)
      { unlink(target_file);
        Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Compilation of '%s' failed (gcc return code %d)", tech_id, gcc_return_code );
-       Dls_running_status_publish ( tech_id, "Compilation failed: gcc exit code %d", gcc_return_code );
+       Dls_plugin_send_running_status ( tech_id, "Compilation failed: gcc exit code %d", gcc_return_code );
        Agent_status_pop ( Agent, status_handle );
        return(FALSE);
      }
@@ -263,7 +326,7 @@
     if (!plugin->handle)
      { const gchar *error = dlerror();
        Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s': dlopen failed (%s)", plugin->tech_id, error );
-       Dls_running_status_publish ( plugin->tech_id, "dlopen failed: %s", error );
+       Dls_plugin_send_running_status ( plugin->tech_id, "dlopen failed: %s", error );
        return(FALSE);
      }
 
@@ -272,8 +335,8 @@
     if (!abi_version || plugin_abi != DLS_ABI_VERSION)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING,
              "'%s': plugin DLS ABI is missing or incompatible (agent ABI %d)", plugin->tech_id, DLS_ABI_VERSION );
-       if (abi_version) Dls_running_status_publish ( plugin->tech_id, "ABI mismatch: plugin=%u, agent=%u", plugin_abi, DLS_ABI_VERSION );
-       else Dls_running_status_publish ( plugin->tech_id, "Missing symbol: abi_version (agent ABI %u)", DLS_ABI_VERSION );
+       if (abi_version) Dls_plugin_send_running_status ( plugin->tech_id, "ABI mismatch: plugin=%u, agent=%u", plugin_abi, DLS_ABI_VERSION );
+       else Dls_plugin_send_running_status ( plugin->tech_id, "Missing symbol: abi_version (agent ABI %u)", DLS_ABI_VERSION );
        dlclose ( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -282,7 +345,7 @@
     plugin->version = dlsym( plugin->handle, "version" );                                         /* Recherche de la fonction */
     if (!plugin->version)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' does not provide version function", plugin->tech_id );
-       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: version" );
+       Dls_plugin_send_running_status ( plugin->tech_id, "Missing symbol: version" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -291,7 +354,7 @@
     plugin->remap_all_alias = dlsym( plugin->handle, "remap_all_alias" );                         /* Recherche de la fonction */
     if (!plugin->remap_all_alias)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' does not provide remap_all_alias function", plugin->tech_id );
-       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: remap_all_alias" );
+       Dls_plugin_send_running_status ( plugin->tech_id, "Missing symbol: remap_all_alias" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -300,7 +363,7 @@
     plugin->init = dlsym( plugin->handle, "Init" );                                          /* Recherche de la fonction Init */
     if (!plugin->init)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' does not provide init() function", plugin->tech_id );
-       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: Init" );
+       Dls_plugin_send_running_status ( plugin->tech_id, "Missing symbol: Init" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -314,7 +377,7 @@
     plugin->go = dlsym( plugin->handle, "Go" );                                              /* Recherche de la fonction 'Go' */
     if (!plugin->go)
      { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "'%s' failed sur absence GO", plugin->tech_id );
-       Dls_running_status_publish ( plugin->tech_id, "Missing symbol: Go" );
+       Dls_plugin_send_running_status ( plugin->tech_id, "Missing symbol: Go" );
        dlclose( plugin->handle );
        plugin->handle = NULL;
        return(FALSE);
@@ -324,16 +387,16 @@
     return(TRUE);
   }
 /******************************************************************************************************************************/
-/* Dls_remap: remap les alias et pointeurs internes d'un plugin                                                               */
+/* Dls_plugin_remap_one_alias: remap les alias et pointeurs internes d'un plugin                                              */
 /* Entrée: le plugin                                                                                                          */
-/* Sortie : les alias sont mappés                                                                                             */
-/* Synchronisation: appelée via Dls_foreach_plugins, qui protège le plugin avec Dls_plugins_lock en lecture                   */
+/* Sortie : met à jour is_alias_mapped selon le résultat du plugin                                                            */
+/* Synchronisation: appelée via Dls_foreach_plugins_with_wr_lock (Dls_plugins_lock en écriture)                               */
 /******************************************************************************************************************************/
- static void Dls_plugin_remap_alias ( struct DLS_PLUGIN *plugin, gpointer user_data )
-  { if (plugin->handle && plugin->remap_all_alias)
-     { plugin->remap_all_alias(plugin);
-       Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_DEBUG, "Remapping Alias for '%s' OK", plugin->tech_id );
-     }
+ static void Dls_plugin_remap_one_alias ( struct DLS_PLUGIN *plugin, gpointer user_data )
+  { plugin->is_alias_mapped = plugin->remap_all_alias(plugin);
+    if (!plugin->is_alias_mapped)
+       { Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_WARNING, "Alias mapping incomplete for '%s'", plugin->tech_id ); }
+    else Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_DEBUG, "Remapping Alias for '%s' OK", plugin->tech_id );
 
     if (!strcasecmp ( plugin->tech_id, "SYS" ) )                           /* Mapping des bits internes pour le plugin "SYS" */
      { Agent_vars->sys_flipflop_5hz   = Dls_data_BI_lookup   ( "SYS", "FLIPFLOP_5HZ" );
@@ -383,10 +446,10 @@
 /******************************************************************************************************************************/
 /* Dls_plugins_remap_all_alias: remap les alias de tous les plugins                                                           */
 /* Entrée: rien                                                                                                               */
-/* Sortie : les alias sont mappés                                                                                             */
+/* Sortie : les résultats sont conservés dans les plugins                                                                     */
 /******************************************************************************************************************************/
  static void Dls_plugins_remap_all_alias ( void )
-  { Dls_foreach_plugins ( Dls_plugin_remap_alias, NULL ); }
+  { Dls_foreach_plugins_with_wr_lock ( Dls_plugin_remap_one_alias, NULL ); }
 /******************************************************************************************************************************/
 /* Dls_Importer_un_plugin: Ajoute ou Recharge un plugin dans la liste des plugins. Fait parti d'un thread_pool                */
 /* Entrée: le tech_id associé                                                                                                 */
@@ -407,7 +470,7 @@
      { if (plugin) Dls_Decharger_un_plugin ( tech_id );
        if (g_unlink ( nom_fichier ) && errno != ENOENT)
         { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Cannot remove old plugin: %s", tech_id, strerror(errno) );
-          Dls_running_status_publish ( tech_id, "Cannot remove old plugin: %s", strerror(errno) );
+          Dls_plugin_send_running_status ( tech_id, "Cannot remove old plugin: %s", strerror(errno) );
           goto end;
         }
      }
@@ -417,7 +480,8 @@
     request = Json_create();
     if (!request)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id );
-       Dls_running_status_publish ( tech_id, "Cannot load plugin: memory error" ); goto end;
+       Dls_plugin_send_running_status ( tech_id, "Cannot load plugin: memory error" );
+       goto end;
      }
     Json_add_string ( request, "tech_id", tech_id );
     Json_add_int ( request, "dls_abi_version", DLS_ABI_VERSION );
@@ -426,43 +490,48 @@
     if (!api_result || Json_get_int ( api_result, "http_code" ) != 200)
      { gint code = api_result ? Json_get_int ( api_result, "http_code" ) : 0;
        Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API load failed (HTTP %d)", tech_id, code );
-       if (code == 409) Dls_running_status_publish ( tech_id, "API load failed: incompatible DLS ABI (HTTP 409, agent=%u)", DLS_ABI_VERSION );
-       else if (code) Dls_running_status_publish ( tech_id, "API load failed: HTTP %d", code );
-       else Dls_running_status_publish ( tech_id, "API load failed: no response" );
+       if (code == 409) Dls_plugin_send_running_status ( tech_id, "API load failed: incompatible DLS ABI (agent=%u)", DLS_ABI_VERSION );
+       else if (code) Dls_plugin_send_running_status ( tech_id, "API load failed: HTTP %d", code );
+       else Dls_plugin_send_running_status ( tech_id, "API load failed: no response" );
        goto end;
      }
     if (!Json_has_member ( api_result, "dls_abi_version" ) ||
         Json_get_int ( api_result, "dls_abi_version" ) != DLS_ABI_VERSION)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': API and agent DLS ABI differ (agent ABI %d)",
              tech_id, DLS_ABI_VERSION );
-       Dls_running_status_publish ( tech_id, "API DLS ABI missing or incompatible (agent=%u)", DLS_ABI_VERSION ); goto end;
+       Dls_plugin_send_running_status ( tech_id, "API DLS ABI missing or incompatible (agent=%u)", DLS_ABI_VERSION );
+       goto end;
      }
     if (!Json_get_string ( api_result, "name" ) || !Json_get_string ( api_result, "shortname" ) ||
         !Json_get_array ( api_result, "agent_tech_ids" ))
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Incomplete plugin metadata", tech_id );
-       Dls_running_status_publish ( tech_id, "Incomplete plugin metadata" ); goto end;
+       Dls_plugin_send_running_status ( tech_id, "Incomplete plugin metadata" );
+       goto end;
      }
 
-    if (!g_file_test ( nom_fichier, G_FILE_TEST_IS_REGULAR ))
+    if (!g_file_test ( nom_fichier, G_FILE_TEST_IS_REGULAR ))                          /* Création du code codec et libirairie */
      { gchar *codec = Json_get_string ( api_result, "codec" );
        if (!codec || !*codec)
         { Info ( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "Plugin source is missing" );
-          Dls_running_status_publish ( tech_id, "Plugin source is missing" ); goto failed;
+          Dls_plugin_send_running_status ( tech_id, "Plugin source is missing" );
+          goto regenerate;
         }
        if (!Dls_Save_CodeC_to_disk ( tech_id, codec ) || !Dls_Compiler_source_dls ( tech_id ))
-        goto failed;
+        { goto regenerate; }
      }
-    plugin = g_try_malloc0 ( sizeof (struct DLS_PLUGIN) );
+
+    plugin = g_try_malloc0 ( sizeof (struct DLS_PLUGIN) );                    /* Création d'une nouvelle structure DLS_PLUGIN */
     if (!plugin)
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Memory error", tech_id );
-       Dls_running_status_publish ( tech_id, "Cannot allocate plugin: memory error" ); goto end;
+       Dls_plugin_send_running_status ( tech_id, "Cannot allocate plugin: memory error" );
+       goto end;
      }
-    g_strlcpy ( plugin->tech_id, tech_id, sizeof(plugin->tech_id) );
-    g_strlcpy ( plugin->name, Json_get_string ( api_result, "name" ), sizeof(plugin->name) );
+    g_strlcpy ( plugin->tech_id,   tech_id, sizeof(plugin->tech_id) );
+    g_strlcpy ( plugin->name,      Json_get_string ( api_result, "name" ),      sizeof(plugin->name) );
     g_strlcpy ( plugin->shortname, Json_get_string ( api_result, "shortname" ), sizeof(plugin->shortname) );
     plugin->enable = Json_get_bool ( api_result, "enable" );
     if (!Dls_Dlopen_plugin ( plugin ))
-     { g_free ( plugin ); goto failed; }
+     { g_free ( plugin ); goto regenerate; }
 
 /********************************* Chargement des nouveaux CI *****************************************************************/
     Json_foreach_array_element ( api_result, "mnemos_CI", Dls_data_CI_create_by_array, plugin );
@@ -495,18 +564,17 @@
      }
     g_list_free(Agent_tech_ids);
 
-    Dls_plugin_remap_alias ( plugin, NULL );                                                     /* Remap des alias du plugin */
-    if (plugin->init) plugin->init(plugin);                                            /* Appel de la fonction Init du plugin */
-
     g_rw_lock_writer_lock( &Agent_vars->Dls_plugins_lock );              /* On stoppe DLS pour éviter la compilation multiple */
     Agent_vars->Dls_plugins = g_slist_append( Agent_vars->Dls_plugins, plugin );                          /* Ajout à la liste */
-    Dls_running_status_publish ( tech_id, "%s", plugin->enable ? "Running" : "Not running" );
     g_rw_lock_writer_unlock( &Agent_vars->Dls_plugins_lock );
                  /* Remap que si reload (via API/Mqtt). Au startup, pas besoin du remap_all_alias unitaire car fait au global */
-    if (task->reload) Dls_plugins_remap_all_alias();               /* Forcement après l'ajout du plugin dans la liste globale */
+    if (task->reload)
+     { Dls_plugins_remap_all_alias();                              /* Forcement après l'ajout du plugin dans la liste globale */
+       Dls_plugin_publish_all_running_status ();                                    /* Met a jour tous les status des plugins */
+     }
     goto end;
 
-failed:
+regenerate:
     if (task->reload)                                       /* Ne pas boucler sur le RELOAD publié par l'API après compilation */
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Cannot load plugin on MQTT reload", tech_id ); }
     else
@@ -540,7 +608,7 @@ agent_stopping:
     task->reload = reload;
     if (!Run_thread_pool_push ( pool, task ))
      { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Unable to queue plugin import", tech_id );
-       Dls_running_status_publish ( tech_id, "Unable to queue plugin import" );
+       Dls_plugin_send_running_status ( tech_id, "Unable to queue plugin import" );
        g_free ( task->tech_id );
        g_free ( task );
      }
@@ -585,6 +653,7 @@ agent_stopping:
     Json_foreach_array_element ( api_result, "plugins", Dls_Importer_un_plugin_by_array, pool );
     Run_thread_pool_end ( pool, TRUE );
     Dls_plugins_remap_all_alias();                                                            /* Remap global at full startup */
+    Dls_plugin_publish_all_running_status ();                                       /* Met a jour tous les status des plugins */
     Json_unref ( api_result );
   }
 /******************************************************************************************************************************/
@@ -593,16 +662,13 @@ agent_stopping:
 /* Sortie: Rien                                                                                                               */
 /******************************************************************************************************************************/
  void Dls_Decharger_un_plugin ( gchar *tech_id )
-  { struct DLS_PLUGIN *plugin = Dls_get_plugin_by_tech_id( tech_id );
+  { struct DLS_PLUGIN *plugin = Dls_take_plugin_by_tech_id( tech_id );
     if (!plugin) { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Plugin not found.", tech_id ); return; }
 
-    g_rw_lock_writer_lock ( &Agent_vars->Dls_plugins_lock );
-    Agent_vars->Dls_plugins = g_slist_remove ( Agent_vars->Dls_plugins, plugin );
-    g_rw_lock_writer_unlock ( &Agent_vars->Dls_plugins_lock );
     Dls_plugins_remap_all_alias();                     /*  Démapper les bits du plugin utilisés dans ceux qui tournent encore */
-
+    Dls_plugin_publish_all_running_status ();                           /* Les plugins dépendants peuvent devenir Not mapped */
     Dls_Monitor_stop ( plugin );
-    Dls_foreach_plugins ( Dls_Monitor_clear, NULL );/* Les bits du plugin vont disparaître: aucune table ne doit les référencer */
+    Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_clear, NULL );            /* Plus aucune table ne doit référencer ses bits */
 
     Dls_Save_Data_to_API ( plugin );                                              /* Sauvegarde les valeurs des bits internes */
     gboolean unloaded = TRUE;
@@ -610,7 +676,7 @@ agent_stopping:
      { const gchar *error = dlerror();
        Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_NOTICE, "dlclose error '%s' for '%s' (%s)",
              error, plugin->tech_id, plugin->shortname );
-       Dls_running_status_publish ( plugin->tech_id, "dlclose failed: %s", error );
+       Dls_plugin_send_running_status ( plugin->tech_id, "dlclose failed: %s", error );
        unloaded = FALSE;
      }
 
@@ -631,7 +697,7 @@ agent_stopping:
     if (plugin->Agent_IO_COMMs)    g_slist_free(plugin->Agent_IO_COMMs);
     if (plugin->Agent_tech_ids)    g_slist_free_full ( plugin->Agent_tech_ids, (GDestroyNotify) g_free );
     Dls_data_MESSAGE_free_all ( plugin );
-    if (unloaded) Dls_running_status_publish ( plugin->tech_id, "stopped" );
+    if (unloaded) Dls_plugin_send_running_status ( plugin->tech_id, "unloaded" );
 
                                                                              /* Destruction de l'entete associé dans la GList */
     Info( __func__, FACILITY_PLUGIN, plugin->tech_id, LOG_INFO, "plugin '%s' unloaded (%s)", plugin->tech_id, plugin->name );

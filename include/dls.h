@@ -36,8 +36,7 @@
  #include "messages.h"
 
  struct DLS_VARS
-  { gboolean initialized;
-    GSList *Dls_plugins;
+  { GSList *Dls_plugins;
     GRWLock Dls_plugins_lock;
 
     GSList *Set_Dls_DI_Edge_up;
@@ -103,7 +102,6 @@
     NBR_TYPE_MSG
   };
 
-
  enum                                                              /* Classes de bits remontées par le monitoring temps réel */
   { DLS_MONITOR_AI = 1,
     DLS_MONITOR_AO,
@@ -140,10 +138,11 @@
  extern void Dls_Importer_un_plugin ( gpointer data, gpointer user_data );
  extern void Dls_Importer_plugins ( void );
  extern void Dls_Activer_plugin ( gchar *tech_id, gboolean actif );
- extern void Dls_foreach_plugins ( void (*do_plugin) (struct DLS_PLUGIN *plugin, gpointer user_data), gpointer user_data );
+ extern void Dls_foreach_plugins_with_rd_lock ( void (*do_plugin) (struct DLS_PLUGIN *plugin, gpointer user_data), gpointer user_data );
+ extern void Dls_foreach_plugins_with_wr_lock ( void (*do_plugin) (struct DLS_PLUGIN *plugin, gpointer user_data), gpointer user_data );
+ extern void Dls_plugin_publish_all_running_status ( void );
  extern void Dls_Acquitter_plugin ( gchar *tech_id );
  extern struct DLS_PLUGIN *Dls_get_plugin_by_tech_id ( gchar *tech_id );
- extern void Dls_sync_all_output ( gpointer user_data, struct DLS_PLUGIN *plugin );
  extern void Dls_Save_Data_to_API ( struct DLS_PLUGIN *plugin );
 
  extern void Dls_Monitor_set ( gchar *tech_id, gboolean actif );
