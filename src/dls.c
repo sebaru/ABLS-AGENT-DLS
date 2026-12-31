@@ -85,6 +85,7 @@
 /* Dls_loop: Boucle principale de traitement DLS                                                                              */
 /* Entrée: rien                                                                                                               */
 /* Sortie: rien                                                                                                               */
+/* Synchronisation: publie les triggers puis exécute les modules sous le même verrou de lecture                              */
 /******************************************************************************************************************************/
  void Dls_loop ( void )
   { Dls_Check_top_horaire ();                                              /* Mise à jour des variables de gestion de l'heure */
@@ -133,7 +134,16 @@
 
     Dls_set_edge();
     Dls_set_cde_exterieure();
-    Dls_foreach_plugins_with_rd_lock ( Dls_run_plugin, NULL );                  /* Fait tourner tous les plugins, un par un */
+    g_rw_lock_reader_lock ( &Agent_vars->Dls_plugins_lock );
+
+    for (GSList *liste = Agent_vars->Dls_plugins; liste; liste = liste->next)
+     { Dls_data_TRIGGER_apply ( liste->data ); }
+
+    for (GSList *liste = Agent_vars->Dls_plugins; liste; liste = liste->next)
+     { Dls_run_plugin ( liste->data, NULL ); }
+
+    g_rw_lock_reader_unlock ( &Agent_vars->Dls_plugins_lock );
+
     Dls_reset_edge();
     Dls_reset_cde_exterieure();
     Distribuer_outputs();
@@ -422,7 +432,7 @@
 /* Dls_run_plugin: Met à jour l'état interne et appelle Init si mappé, puis Go si activé                                      */
 /* Entrée : le plugin DLS correspondant                                                                                       */
 /* Sortie : rien                                                                                                              */
-/* Synchronisation: appelée via Dls_foreach_plugins_with_rd_lock; le remap (écriture) ne peut pas s'exécuter en parallèle     */
+/* Synchronisation: appelée par Dls_loop sous le verrou de lecture des modules                                                */
 /******************************************************************************************************************************/
  void Dls_run_plugin ( struct DLS_PLUGIN *plugin, gpointer user_data )
   { struct timeval tv_avant, tv_apres;
@@ -478,7 +488,6 @@
     Dls_data_VISUEL_apply ( plugin );                                               /* Application des nouveaux etats visuels */
     Dls_data_WATCHDOG_apply ( plugin );
     Dls_data_STATUS_send_to_api ( plugin );                                      /* Envoi de l'etat des bits internes a l'API */
-    Dls_data_TRIGGER_apply ( plugin );
     gettimeofday( &tv_apres, NULL );
     plugin->conso+=Chrono( &tv_avant, &tv_apres );                                                         /* Ajoute la conso */
   }

@@ -81,7 +81,7 @@
   }
 
 /******************************************************************************************************************************/
-/* Dls_data_TRIGGER_set_pulse: Prépare une impulsion pour le prochain apply propriétaire                                      */
+/* Dls_data_TRIGGER_set_pulse: Enregistre une demande à appliquer au début du prochain tour global                            */
 /* Entrées: le plugin demandeur et le trigger                                                                                 */
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/
@@ -90,7 +90,7 @@
   }
 
 /******************************************************************************************************************************/
-/* Dls_data_TRIGGER_apply: N'active le trigger que sur front montant de la demande                                            */
+/* Dls_data_TRIGGER_apply: Publie les impulsions du module sur front montant, avant exécution des modules                      */
 /* Entrée: le plugin propriétaire                                                                                             */
 /* Sortie: néant                                                                                                              */
 /******************************************************************************************************************************/

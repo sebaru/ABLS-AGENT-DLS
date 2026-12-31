@@ -33,7 +33,7 @@
  #include <json-glib/json-glib.h>
 
  /* Must match the DLS ABI targeted by the API translator. */
- #define DLS_ABI_VERSION 8
+ #define DLS_ABI_VERSION 9
 
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
