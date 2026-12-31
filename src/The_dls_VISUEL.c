@@ -152,6 +152,22 @@
      }
   }
 /******************************************************************************************************************************/
+/* Dls_data_VISUEL_set_rw : Autorise ou non la saisie IHM d'un visuel. L'état est mémorisé jusqu'à la prochaine action rw/ro  */
+/* Entrée : le dls en cours, le visuel, TRUE pour autoriser la saisie                                                         */
+/* Sortie : néant                                                                                                             */
+/******************************************************************************************************************************/
+ void Dls_data_VISUEL_set_rw ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, gboolean rw )
+  { if (!visu) return;
+    rw = (rw ? TRUE : FALSE);
+    if ( rw != visu->rw )
+     { visu->rw = rw;
+       visu->changed = TRUE;
+       Info( __func__, "dls", visu->tech_id, LOG_DEBUG,
+             "ligne %04d: Changing DLS_VISUEL '%s:%s'-> rw=%d",
+             (plugin ? plugin->num_ligne : -1), visu->tech_id, visu->acronyme, rw );
+     }
+  }
+/******************************************************************************************************************************/
 /* Dls_data_VISUEL_set_for_AI : Met un jour un visuel accroché a une entrée analogique                                        */
 /* Entrée : le dls en cours, le visuel, le registre et les parametres du visuel                                               */
 /******************************************************************************************************************************/
@@ -244,6 +260,7 @@
     Json_add_bool   ( RootNode, "cligno",    bit->cligno );
     Json_add_bool   ( RootNode, "noshow",    bit->noshow );
     Json_add_bool   ( RootNode, "disable",   bit->disable );
+    Json_add_bool   ( RootNode, "rw",        bit->rw );
     Json_add_string ( RootNode, "libelle",   bit->libelle );
     Json_add_string ( RootNode, "badge",     bit->badge );
   }

@@ -33,7 +33,7 @@
  #include <json-glib/json-glib.h>
 
  /* Must match the DLS ABI targeted by the API translator. */
- #define DLS_ABI_VERSION 9
+ #define DLS_ABI_VERSION 10
 
  #define DLS_NBR_CARAC_TECHID     32
  #define DLS_NBR_CARAC_ACRONYME   64
@@ -188,6 +188,7 @@
     gboolean cligno;
     gboolean noshow;
     gboolean disable;
+    gboolean rw;                                              /* TRUE si la saisie IHM est autorisée (cadran sur registre) */
     gboolean changed;
     guint    next_send;
   };
@@ -357,6 +358,7 @@
  extern void Dls_data_VISUEL_set_mode ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, gchar *mode );
  extern void Dls_data_VISUEL_set_color ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, gchar *color );
  extern void Dls_data_VISUEL_set_libelle ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, gchar *libelle );
+ extern void Dls_data_VISUEL_set_rw ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, gboolean rw );
  extern void Dls_data_VISUEL_set_for_WATCHDOG ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, struct DLS_WATCHDOG *src,
                                                 gboolean cligno, gboolean noshow, gboolean disable );
  extern void Dls_data_VISUEL_set_for_REGISTRE ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, struct DLS_REGISTRE *src,
@@ -368,7 +370,7 @@
  extern void Dls_data_VISUEL_set_for_CH ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, struct DLS_CH *src,
                                           gboolean cligno, gboolean noshow, gboolean disable );
  extern void Dls_data_VISUEL_set_for_AI ( struct DLS_PLUGIN *plugin, struct DLS_VISUEL *visu, struct DLS_AI *src,
-                                          gboolean cligno, gboolean noshowe, gboolean disable );
+                                          gboolean cligno, gboolean noshow, gboolean disable );
  extern struct DLS_HORLOGE *Dls_data_HORLOGE_lookup ( gchar *tech_id, gchar *acronyme );
  extern gboolean Dls_data_HORLOGE_get ( struct DLS_HORLOGE *bit );
 

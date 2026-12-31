@@ -516,6 +516,7 @@
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/MONITOR/+", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/AUDIO_ZONE/RENAME", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/SYNOPTIQUE/CLIC", Agent_get_domain_uuid ( Agent ) );
+    Agent_subscribe_mqtt_api   ( Agent, "%s/SYNOPTIQUE/SET_CADRAN/+/+", Agent_get_domain_uuid ( Agent ) );
 
     Mnemo_create_AI   ( Agent, "BIT_PAR_MIN",   "Nombre de changements d'etat par minute", "bit/min", AGENT_ARCHIVE_1_MIN );
     Mnemo_create_MONO ( Agent, "TOP_1MIN",      "Impulsion toutes les minutes" );
@@ -678,6 +679,8 @@
                 else Dls_data_DI_set_pulse ( NULL, bit );
               }
            }
+          else if ( Mqtt_topic_is ( mqtt_api_message, 5, "+", "SYNOPTIQUE", "SET_CADRAN", "+", "+" ) )
+           { Dls_data_REGISTRE_set_from_api ( mqtt_api_message ); }                   /* Saisie d'un cadran rw, contrôlée par l'API */
           else Info( __func__, Agent_get_classe ( Agent ), Agent_get_tech_id ( Agent ), LOG_NOTICE, "API sent unknown command %s", Json_get_string ( mqtt_api_message, "mqtt_topic" ) );
           Json_unref (mqtt_api_message);
         }

@@ -25,6 +25,7 @@
  * Boston, MA  02110-1301  USA
  */
 
+ #include <math.h>
  #include "dls.h"
 
 /******************************************************************************************************************************/
@@ -86,6 +87,51 @@
                  (plugin ? plugin->num_ligne : -1), registre->tech_id, registre->acronyme, registre->valeur );
        Agent_vars->audit_bit_interne_par_min++;
      }
+  }
+/******************************************************************************************************************************/
+/* Dls_data_REGISTRE_set_from_api: Positionne un registre suite à la saisie IHM d'un cadran                                  */
+/*                                 (topic <domain>/SYNOPTIQUE/SET_CADRAN/<tech_id>/<acronyme> du registre cible)              */
+/* Entrée: le message MQTT de l'API, portant 'valeur' (double ou entier). Les droits et le caractère rw du cadran sont        */
+/*         contrôlés par l'API: seul le format est vérifié ici                                                               */
+/* Sortie: TRUE si le registre a été trouvé et positionné                                                                     */
+/******************************************************************************************************************************/
+ gboolean Dls_data_REGISTRE_set_from_api ( JsonNode *request )
+  { gchar *tech_id  = Mqtt_get_topic_lvl ( request, 3 );
+    gchar *acronyme = Mqtt_get_topic_lvl ( request, 4 );
+    if (!String_is_valid_tech_id ( tech_id ) || !String_is_valid_acronyme ( acronyme ))
+     { Info( __func__, "dls", NULL, LOG_WARNING, "SET_CADRAN: invalid tech_id or acronyme. Dropping." );
+       return(FALSE);
+     }
+
+    gboolean checked;
+    gdouble valeur = Json_check_and_get_double ( request, "valeur", &checked );
+    if (!checked) valeur = 1.0 * Json_check_and_get_int ( request, "valeur", &checked );
+    if (!checked || !isfinite ( valeur ))
+     { Info( __func__, "dls", tech_id, LOG_WARNING, "SET_CADRAN: '%s:%s': missing or invalid valeur. Dropping.", tech_id, acronyme );
+       return(FALSE);
+     }
+
+    struct DLS_PLUGIN *plugin = Dls_plugin_get_with_lock ( tech_id );                     /* Le plugin propriétaire du registre */
+    if (!plugin)
+     { Info( __func__, "dls", tech_id, LOG_WARNING, "SET_CADRAN: plugin '%s' not found. Dropping.", tech_id );
+       return(FALSE);
+     }
+
+    struct DLS_REGISTRE *registre = NULL;
+    GSList *liste = plugin->Dls_data_REGISTRE;
+    while (liste)
+     { struct DLS_REGISTRE *bit = liste->data;
+       if ( !strcasecmp ( bit->acronyme, acronyme ) ) { registre = bit; break; }
+       liste = g_slist_next(liste);
+     }
+
+    if (registre)
+     { Info( __func__, "dls", tech_id, LOG_NOTICE, "SET_CADRAN: '%s:%s'=%f", registre->tech_id, registre->acronyme, valeur );
+       Dls_data_REGISTRE_set ( plugin, registre, valeur );
+     }
+    else Info( __func__, "dls", tech_id, LOG_WARNING, "SET_CADRAN: '%s:%s' not found. Dropping.", tech_id, acronyme );
+    Dls_plugin_unlock();
+    return( registre != NULL );
   }
 /******************************************************************************************************************************/
 /* Dls_data_REGISTRE_get: Remonte la valeur d'un registre                                                                     */
