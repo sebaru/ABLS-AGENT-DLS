@@ -181,6 +181,35 @@ static void check_stopped_import ( void )
     g_rw_lock_clear ( &vars.Dls_plugins_lock );
   }
 
+static gboolean remap_ok ( struct DLS_PLUGIN *plugin )
+  { (void)plugin; return(TRUE); }
+
+static void check_sys_unload_resets_shortcuts ( void )
+  { struct DLS_VARS vars = {0};
+    struct DLS_PLUGIN *sys = g_new0 ( struct DLS_PLUGIN, 1 ), *other = g_new0 ( struct DLS_PLUGIN, 1 );
+    struct DLS_TRIGGER top = {0};
+    struct DLS_BI flipflop = {0};
+    struct DLS_AI par_min = {0};
+    Agent_vars = &vars;
+    g_rw_lock_init ( &vars.Dls_plugins_lock );
+    g_strlcpy ( sys->tech_id, "SYS", sizeof(sys->tech_id) );
+    g_strlcpy ( other->tech_id, "OTHER", sizeof(other->tech_id) );
+    sys->remap_all_alias = other->remap_all_alias = remap_ok;
+    vars.Dls_plugins = g_slist_append ( NULL, other );
+    vars.Dls_plugins = g_slist_append ( vars.Dls_plugins, sys );
+    vars.sys_top_1sec = &top;
+    vars.sys_flipflop_1sec = &flipflop;
+    vars.sys_bit_par_min = &par_min;
+
+    Dls_Decharger_un_plugin ( "SYS" );                                 /* OTHER est remappé, sans remettre les raccourcis */
+    g_assert_null ( vars.sys_top_1sec );
+    g_assert_null ( vars.sys_flipflop_1sec );
+    g_assert_null ( vars.sys_bit_par_min );
+    Dls_Decharger_un_plugin ( "OTHER" );
+    g_assert_null ( vars.Dls_plugins );
+    g_rw_lock_clear ( &vars.Dls_plugins_lock );
+  }
+
 static void check_import ( gint expected_api_abi, gboolean loaded )
   { struct DLS_VARS vars = {0};
     Agent_vars = &vars;
@@ -375,6 +404,7 @@ int main ( void )
     g_assert_cmpstr ( last_running_status, ==, "Missing symbol: Go" );
     g_free ( missing_go );
     check_stopped_import();
+    check_sys_unload_resets_shortcuts();
     check_initial_import ( matching );
     build_plugin ( "TEST", matching );
     check_import ( DLS_ABI_VERSION, TRUE );

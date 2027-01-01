@@ -85,47 +85,33 @@
 /* Dls_loop: Boucle principale de traitement DLS                                                                              */
 /* Entrée: rien                                                                                                               */
 /* Sortie: rien                                                                                                               */
-/* Synchronisation: publie les triggers puis exécute les modules sous le même verrou de lecture                              */
+/* Synchronisation: les bits SYS sont positionnés, les triggers publiés et les modules exécutés sous le même verrou de        */
+/*                  lecture, pour que le plugin SYS ne puisse pas être libéré pendant leur usage                              */
 /******************************************************************************************************************************/
  void Dls_loop ( void )
   { Dls_Check_top_horaire ();                                              /* Mise à jour des variables de gestion de l'heure */
     guint top = Agent_get_top ( Agent );
+    gboolean top_5hz = FALSE, top_2hz = FALSE, top_1sec = FALSE, top_2sec = FALSE;
+    gboolean top_5sec = FALSE, top_10sec = FALSE, top_1min = FALSE;
+
     if (top >= Agent_vars->next_top_5hz)                                                           /* Toutes les 1/5 secondes */
-     { Agent_vars->next_top_5hz = Agent_get_top ( Agent ) + 2;
-       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_5hz );
-       Dls_data_BI_set   ( NULL, Agent_vars->sys_flipflop_5hz, !Dls_data_BI_get ( Agent_vars->sys_flipflop_5hz) );
-     }
+     { Agent_vars->next_top_5hz = top + 2; top_5hz = TRUE; }
     if (top >= Agent_vars->next_top_2hz)                                                           /* Toutes les 1/2 secondes */
-     { Agent_vars->next_top_2hz = top + 5;
-       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_2hz );
-       Dls_data_BI_set   ( NULL, Agent_vars->sys_flipflop_2hz, !Dls_data_BI_get ( Agent_vars->sys_flipflop_2hz) );
+     { Agent_vars->next_top_2hz = top + 5; top_2hz = TRUE;
        if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_flush, NULL );
      }
     if (top >= Agent_vars->next_top_1sec)                                                              /* Toutes les secondes */
-     { Agent_vars->next_top_1sec = top + 10;
-       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_1sec );
-       Dls_data_BI_set   ( NULL, Agent_vars->sys_flipflop_1sec, !Dls_data_BI_get ( Agent_vars->sys_flipflop_1sec) );
-
-     }
+     { Agent_vars->next_top_1sec = top + 10; top_1sec = TRUE; }
     if (top >= Agent_vars->next_top_2sec)                                                            /* Toutes les 2 secondes */
-     { Agent_vars->next_top_2sec = top + 20;
-       Dls_data_BI_set ( NULL, Agent_vars->sys_flipflop_2sec, !Dls_data_BI_get ( Agent_vars->sys_flipflop_2sec) );
-     }
+     { Agent_vars->next_top_2sec = top + 20; top_2sec = TRUE; }
     if (top >= Agent_vars->next_top_5sec)                                                            /* Toutes les 5 secondes */
-     { Agent_vars->next_top_5sec = top + 50;
-       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_5sec );
-     }
+     { Agent_vars->next_top_5sec = top + 50; top_5sec = TRUE; }
     if (top >= Agent_vars->next_top_10sec)                                                          /* Toutes les 10 secondes */
-     { Agent_vars->next_top_10sec = top + 100;
-       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_10sec );
-       Dls_data_BI_set ( NULL, Agent_vars->sys_mqtt_connected, Agent_is_mqtt_local_connected ( Agent ) );
+     { Agent_vars->next_top_10sec = top + 100; top_10sec = TRUE;
        if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_watchdog, NULL );
      }
     if (top >= Agent_vars->next_top_1min)                                                               /* Toutes les minutes */
-     { Agent_vars->next_top_1min = top + 600;
-       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_1min );
-       Dls_data_AI_set ( Agent_vars->sys_bit_par_min, (gdouble)Agent_vars->audit_bit_interne_par_min, TRUE );
-       Agent_vars->audit_bit_interne_par_min = 0;
+     { Agent_vars->next_top_1min = top + 600; top_1min = TRUE;
        Dls_data_activer_horloge();
        Run_thread_detached ( "Running Archive Thread", (GThreadFunc)Archive_all_thread, NULL );
      }
@@ -134,15 +120,45 @@
 
     Dls_set_edge();
     Dls_set_cde_exterieure();
+/*------------------------------------------ Debut de la boucle protégée -----------------------------------------------------*/
     g_rw_lock_reader_lock ( &Agent_vars->Dls_plugins_lock );
 
+    if (top_5hz)
+     { Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_5hz );
+       Dls_data_BI_set ( NULL, Agent_vars->sys_flipflop_5hz, !Dls_data_BI_get ( Agent_vars->sys_flipflop_5hz ) );
+     }
+    if (top_2hz)
+     { Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_2hz );
+       Dls_data_BI_set ( NULL, Agent_vars->sys_flipflop_2hz, !Dls_data_BI_get ( Agent_vars->sys_flipflop_2hz ) );
+     }
+    if (top_1sec)
+     { Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_1sec );
+       Dls_data_BI_set ( NULL, Agent_vars->sys_flipflop_1sec, !Dls_data_BI_get ( Agent_vars->sys_flipflop_1sec ) );
+     }
+    if (top_2sec)
+     { Dls_data_BI_set ( NULL, Agent_vars->sys_flipflop_2sec, !Dls_data_BI_get ( Agent_vars->sys_flipflop_2sec ) ); }
+    if (top_5sec)
+     { Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_5sec ); }
+    if (top_10sec)
+     { Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_10sec );
+       Dls_data_BI_set ( NULL, Agent_vars->sys_mqtt_connected, Agent_is_mqtt_local_connected ( Agent ) );
+     }
+    if (top_1min)
+     { Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_1min );
+       Dls_data_AI_set ( Agent_vars->sys_bit_par_min, (gdouble)Agent_vars->audit_bit_interne_par_min, TRUE );
+       Agent_vars->audit_bit_interne_par_min = 0;
+     }
+
+/*------------------------------------------ apply des Inputs ----------------------------------------------------------------*/
     for (GSList *liste = Agent_vars->Dls_plugins; liste; liste = liste->next)
      { Dls_data_TRIGGER_apply ( liste->data ); }
 
+/*------------------------------------------ Run des plugins -----------------------------------------------------------------*/
     for (GSList *liste = Agent_vars->Dls_plugins; liste; liste = liste->next)
      { Dls_run_plugin ( liste->data, NULL ); }
 
     g_rw_lock_reader_unlock ( &Agent_vars->Dls_plugins_lock );
+/*------------------------------------------ Fin de la boucle protégée -------------------------------------------------------*/
 
     Dls_reset_edge();
     Dls_reset_cde_exterieure();
