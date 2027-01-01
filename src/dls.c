@@ -534,8 +534,6 @@
     Mnemo_create_BI   ( Agent, "FLIPFLOP_1SEC", "Creneaux d'une durée d'une seconde" );
     Mnemo_create_BI   ( Agent, "FLIPFLOP_2HZ",  "Creneaux d'une durée d'une demi seconde" );
     Mnemo_create_BI   ( Agent, "FLIPFLOP_5HZ",  "Creneaux d'une durée d'un 5ième de seconde" );
-    Mnemo_create_DI   ( Agent, "TOP_ALERTE_1",  "Demande d'alerte" );
-    Mnemo_create_DI   ( Agent, "TOP_ALERTE_2",  "Demande d'alerte" );
 
     Agent_is_ready ( Agent );
 
