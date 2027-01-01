@@ -61,12 +61,12 @@
     struct DLS_BI *sys_flipflop_1sec;
     struct DLS_BI *sys_flipflop_2sec;
     struct DLS_BI *sys_mqtt_connected;
-    struct DLS_MONO *sys_top_5hz;
-    struct DLS_MONO *sys_top_2hz;
-    struct DLS_MONO *sys_top_1sec;
-    struct DLS_MONO *sys_top_5sec;
-    struct DLS_MONO *sys_top_10sec;
-    struct DLS_MONO *sys_top_1min;
+    struct DLS_TRIGGER *sys_top_5hz;
+    struct DLS_TRIGGER *sys_top_2hz;
+    struct DLS_TRIGGER *sys_top_1sec;
+    struct DLS_TRIGGER *sys_top_5sec;
+    struct DLS_TRIGGER *sys_top_10sec;
+    struct DLS_TRIGGER *sys_top_1min;
 
     struct DLS_AI *sys_bit_par_min;
 
@@ -173,6 +173,7 @@
  extern void Dls_TEMPO_to_json ( JsonNode *element, struct DLS_TEMPO *bit );
  extern void Dls_data_REGISTRE_create_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer user_data );
  extern void Dls_all_REGISTRE_to_json ( gpointer array, struct DLS_PLUGIN *plugin );
+ extern gboolean Dls_data_REGISTRE_set_from_api ( JsonNode *request );
  extern void Dls_data_DI_create_by_array ( JsonArray *array, guint index, JsonNode *element, gpointer user_data );
  extern void Dls_all_DI_to_json ( gpointer array, struct DLS_PLUGIN *plugin );
  extern void Dls_DI_to_json ( JsonNode *element, struct DLS_DI *bit );

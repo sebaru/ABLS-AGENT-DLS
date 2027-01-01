@@ -145,6 +145,30 @@ if(BUILD_TESTING)
   target_link_libraries(test-trigger PRIVATE ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES})
   add_test(NAME trigger COMMAND test-trigger)
 
+  add_executable(test-registre tests/test-registre.c src/The_dls_REGISTRE.c)
+  target_include_directories(test-registre PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${GLIB_INCLUDE_DIRS}
+    ${JSON_GLIB_INCLUDE_DIRS}
+    ${ABLS_LIBS_INCLUDE_DIRS}
+    ${ABLS_AGENT_LIBS_INCLUDE_DIRS})
+  target_compile_options(test-registre PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(test-registre PRIVATE -Wl,--gc-sections)
+  target_link_libraries(test-registre PRIVATE ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES})
+  add_test(NAME registre COMMAND test-registre)
+
+  add_executable(test-visuel tests/test-visuel.c src/The_dls_VISUEL.c)
+  target_include_directories(test-visuel PRIVATE
+    ${CMAKE_SOURCE_DIR}/include
+    ${GLIB_INCLUDE_DIRS}
+    ${JSON_GLIB_INCLUDE_DIRS}
+    ${ABLS_LIBS_INCLUDE_DIRS}
+    ${ABLS_AGENT_LIBS_INCLUDE_DIRS})
+  target_compile_options(test-visuel PRIVATE -ffunction-sections -fdata-sections)
+  target_link_options(test-visuel PRIVATE -Wl,--gc-sections)
+  target_link_libraries(test-visuel PRIVATE ${GLIB_LIBRARIES} ${JSON_GLIB_LIBRARIES} ${ABLS_LIBS_LIBRARIES})
+  add_test(NAME visuel COMMAND test-visuel)
+
   add_executable(test-audio-trigger tests/test-audio-trigger.c src/audio.c src/The_dls_TRIGGER.c)
   target_include_directories(test-audio-trigger PRIVATE
     ${CMAKE_SOURCE_DIR}/include

@@ -125,6 +125,28 @@
  void Dls_plugin_unlock ( void )
   { g_rw_lock_reader_unlock ( &Agent_vars->Dls_plugins_lock ); }
 /******************************************************************************************************************************/
+/* Dls_sys_bits_reset: Oublie les raccourcis vers les bits du plugin SYS, avant libération de celui-ci                        */
+/* Entrée: rien                                                                                                               */
+/* Sortie: les pointeurs Agent_vars->sys_* valent NULL                                                                        */
+/* Synchronisation: prend Dls_plugins_lock en écriture, Dls_loop ne les utilise que sous le verrou de lecture                */
+/******************************************************************************************************************************/
+ static void Dls_sys_bits_reset ( void )
+  { g_rw_lock_writer_lock ( &Agent_vars->Dls_plugins_lock );
+    Agent_vars->sys_flipflop_5hz   = NULL;
+    Agent_vars->sys_flipflop_2hz   = NULL;
+    Agent_vars->sys_flipflop_1sec  = NULL;
+    Agent_vars->sys_flipflop_2sec  = NULL;
+    Agent_vars->sys_mqtt_connected = NULL;
+    Agent_vars->sys_top_5hz        = NULL;
+    Agent_vars->sys_top_2hz        = NULL;
+    Agent_vars->sys_top_1sec       = NULL;
+    Agent_vars->sys_top_5sec       = NULL;
+    Agent_vars->sys_top_10sec      = NULL;
+    Agent_vars->sys_top_1min       = NULL;
+    Agent_vars->sys_bit_par_min    = NULL;
+    g_rw_lock_writer_unlock ( &Agent_vars->Dls_plugins_lock );
+  }
+/******************************************************************************************************************************/
 /* Dls_take_plugin_by_tech_id: Recupere le plugin depuis son tech_id et le retire de la liste                                 */
 /* Entrée: Le tech_id du plugin a récupérer                                                                                   */
 /* Sortie: le plugin DLS ou NULL si besoin                                                                                    */
@@ -410,12 +432,12 @@
        Agent_vars->sys_flipflop_1sec  = Dls_data_BI_lookup   ( "SYS", "FLIPFLOP_1SEC" );
        Agent_vars->sys_flipflop_2sec  = Dls_data_BI_lookup   ( "SYS", "FLIPFLOP_2SEC" );
        Agent_vars->sys_mqtt_connected = Dls_data_BI_lookup   ( "SYS", "MQTT_CONNECTED" );
-       Agent_vars->sys_top_5hz        = Dls_data_MONO_lookup ( "SYS", "TOP_5HZ" );
-       Agent_vars->sys_top_2hz        = Dls_data_MONO_lookup ( "SYS", "TOP_2HZ" );
-       Agent_vars->sys_top_1sec       = Dls_data_MONO_lookup ( "SYS", "TOP_1SEC" );
-       Agent_vars->sys_top_5sec       = Dls_data_MONO_lookup ( "SYS", "TOP_5SEC" );
-       Agent_vars->sys_top_10sec      = Dls_data_MONO_lookup ( "SYS", "TOP_10SEC" );
-       Agent_vars->sys_top_1min       = Dls_data_MONO_lookup ( "SYS", "TOP_1MIN" );
+       Agent_vars->sys_top_5hz        = Dls_data_TRIGGER_lookup ( "SYS", "TOP_5HZ" );
+       Agent_vars->sys_top_2hz        = Dls_data_TRIGGER_lookup ( "SYS", "TOP_2HZ" );
+       Agent_vars->sys_top_1sec       = Dls_data_TRIGGER_lookup ( "SYS", "TOP_1SEC" );
+       Agent_vars->sys_top_5sec       = Dls_data_TRIGGER_lookup ( "SYS", "TOP_5SEC" );
+       Agent_vars->sys_top_10sec      = Dls_data_TRIGGER_lookup ( "SYS", "TOP_10SEC" );
+       Agent_vars->sys_top_1min       = Dls_data_TRIGGER_lookup ( "SYS", "TOP_1MIN" );
        Agent_vars->sys_bit_par_min    = Dls_data_AI_lookup   ( "SYS", "BIT_PAR_MIN" );
      }
 
@@ -666,12 +688,13 @@ agent_stopping:
 /******************************************************************************************************************************/
 /* Decharger_un_plugin: Decharge un plugin DLS                                                                                */
 /* Entrée: le tech_id                                                                                                         */
-/* Sortie: Rien                                                                                                               */
+/* Sortie: Rien. Si c'est SYS, les raccourcis Agent_vars->sys_* sont remis à NULL avant libération de ses bits              */
 /******************************************************************************************************************************/
  void Dls_Decharger_un_plugin ( gchar *tech_id )
   { struct DLS_PLUGIN *plugin = Dls_take_plugin_by_tech_id( tech_id );
     if (!plugin) { Info( __func__, FACILITY_PLUGIN, tech_id, LOG_ERR, "'%s': Plugin not found.", tech_id ); return; }
 
+    if (!strcasecmp ( plugin->tech_id, "SYS" )) Dls_sys_bits_reset();
     Dls_plugins_remap_all_alias();                     /*  Démapper les bits du plugin utilisés dans ceux qui tournent encore */
     Dls_plugin_publish_all_running_status ();                           /* Les plugins dépendants peuvent devenir Not mapped */
     Dls_Monitor_stop ( plugin );

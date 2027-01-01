@@ -72,6 +72,21 @@ agent executable and installed plugin header together.
 Deploy the API and DLS agent together when migrating from the old
 `<domain_uuid>/DLS/RELOAD` topic, which is no longer supported.
 
+## Register writes from synoptics
+
+The agent subscribes to `<domain_uuid>/SYNOPTIQUE/SET_CADRAN/+/+` on the API
+broker. A message on `<domain_uuid>/SYNOPTIQUE/SET_CADRAN/<tech_id>/<acronyme>`
+with a numeric `valeur` (double or integer) sets the `_REGISTRE` `<acronyme>` of
+plugin `<tech_id>`. The API sends
+it when a user validates a `rw` dial; it checks rights, the current `rw`,
+`noshow` and `disable` states of the visual, the register target and the min/max bounds.
+The agent only checks the format and drops invalid or unknown targets.
+
+A visual's `rw` state is stored like `mode` or `color`: the declaration sets
+its initial value (read-only by default) and it only changes when an action
+writes `rw` or `ro` (generated code calls `Dls_data_VISUEL_set_rw`). It is
+published in `DLS_VISUEL`, and `noshow` or `disable` still block input.
+
 ## Plugin execution status
 
 The agent publishes `{"running_status":"..."}` on
