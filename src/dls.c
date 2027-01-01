@@ -92,18 +92,18 @@
     guint top = Agent_get_top ( Agent );
     if (top >= Agent_vars->next_top_5hz)                                                           /* Toutes les 1/5 secondes */
      { Agent_vars->next_top_5hz = Agent_get_top ( Agent ) + 2;
-       Dls_data_MONO_set ( NULL, Agent_vars->sys_top_5hz, TRUE );
+       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_5hz );
        Dls_data_BI_set   ( NULL, Agent_vars->sys_flipflop_5hz, !Dls_data_BI_get ( Agent_vars->sys_flipflop_5hz) );
      }
     if (top >= Agent_vars->next_top_2hz)                                                           /* Toutes les 1/2 secondes */
      { Agent_vars->next_top_2hz = top + 5;
-       Dls_data_MONO_set ( NULL, Agent_vars->sys_top_2hz, TRUE );
+       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_2hz );
        Dls_data_BI_set   ( NULL, Agent_vars->sys_flipflop_2hz, !Dls_data_BI_get ( Agent_vars->sys_flipflop_2hz) );
        if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_flush, NULL );
      }
     if (top >= Agent_vars->next_top_1sec)                                                              /* Toutes les secondes */
      { Agent_vars->next_top_1sec = top + 10;
-       Dls_data_MONO_set ( NULL, Agent_vars->sys_top_1sec, TRUE );
+       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_1sec );
        Dls_data_BI_set   ( NULL, Agent_vars->sys_flipflop_1sec, !Dls_data_BI_get ( Agent_vars->sys_flipflop_1sec) );
 
      }
@@ -113,17 +113,17 @@
      }
     if (top >= Agent_vars->next_top_5sec)                                                            /* Toutes les 5 secondes */
      { Agent_vars->next_top_5sec = top + 50;
-       Dls_data_MONO_set ( NULL, Agent_vars->sys_top_5sec, TRUE );
+       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_5sec );
      }
     if (top >= Agent_vars->next_top_10sec)                                                          /* Toutes les 10 secondes */
      { Agent_vars->next_top_10sec = top + 100;
-       Dls_data_MONO_set ( NULL, Agent_vars->sys_top_10sec, TRUE );
+       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_10sec );
        Dls_data_BI_set ( NULL, Agent_vars->sys_mqtt_connected, Agent_is_mqtt_local_connected ( Agent ) );
        if (Agent_vars->nbr_plugins_monitored) Dls_foreach_plugins_with_rd_lock ( Dls_Monitor_watchdog, NULL );
      }
     if (top >= Agent_vars->next_top_1min)                                                               /* Toutes les minutes */
      { Agent_vars->next_top_1min = top + 600;
-       Dls_data_MONO_set ( NULL, Agent_vars->sys_top_1min, TRUE );
+       Dls_data_TRIGGER_set_pulse ( NULL, Agent_vars->sys_top_1min );
        Dls_data_AI_set ( Agent_vars->sys_bit_par_min, (gdouble)Agent_vars->audit_bit_interne_par_min, TRUE );
        Agent_vars->audit_bit_interne_par_min = 0;
        Dls_data_activer_horloge();
@@ -151,12 +151,6 @@
     Dls_Stop_top_horaire();
 
     Dls_data_HORLOGE_clear();
-    Dls_data_MONO_set ( NULL, Agent_vars->sys_top_5hz,   FALSE );
-    Dls_data_MONO_set ( NULL, Agent_vars->sys_top_2hz,   FALSE );
-    Dls_data_MONO_set ( NULL, Agent_vars->sys_top_1sec,  FALSE );
-    Dls_data_MONO_set ( NULL, Agent_vars->sys_top_5sec,  FALSE );
-    Dls_data_MONO_set ( NULL, Agent_vars->sys_top_10sec, FALSE );
-    Dls_data_MONO_set ( NULL, Agent_vars->sys_top_1min,  FALSE );
   }
 /******************************************************************************************************************************/
 /* Chrono: renvoi la difference de temps entre deux structures timeval                                                        */
@@ -519,12 +513,6 @@
     Agent_subscribe_mqtt_api   ( Agent, "%s/SYNOPTIQUE/SET_CADRAN/+/+", Agent_get_domain_uuid ( Agent ) );
 
     Mnemo_create_AI   ( Agent, "BIT_PAR_MIN",   "Nombre de changements d'etat par minute", "bit/min", AGENT_ARCHIVE_1_MIN );
-    Mnemo_create_MONO ( Agent, "TOP_1MIN",      "Impulsion toutes les minutes" );
-    Mnemo_create_MONO ( Agent, "TOP_1SEC",      "Impulsion toutes les secondes" );
-    Mnemo_create_MONO ( Agent, "TOP_5SEC",      "Impulsion toutes les 5 secondes" );
-    Mnemo_create_MONO ( Agent, "TOP_10SEC",     "Impulsion toutes les 10 secondes" );
-    Mnemo_create_MONO ( Agent, "TOP_2HZ",       "Impulsion toutes les demi-secondes" );
-    Mnemo_create_MONO ( Agent, "TOP_5HZ",       "Impulsion toutes les 1/5 secondes" );
     Mnemo_create_BI   ( Agent, "MQTT_CONNECTED","TRUE si l'agent est connecté au MQTT" );
     Mnemo_create_BI   ( Agent, "FLIPFLOP_2SEC", "Creneaux d'une durée de deux secondes" );
     Mnemo_create_BI   ( Agent, "FLIPFLOP_1SEC", "Creneaux d'une durée d'une seconde" );

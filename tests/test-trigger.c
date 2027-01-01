@@ -8,8 +8,11 @@ static struct DLS_PLUGIN *producer;
 static struct DLS_PLUGIN *message_producer;
 static gboolean expected_active;
 static guint run_count;
+static struct DLS_TRIGGER *top_trigger;
+static gboolean expected_top;
+static guint current_top;
 
-guint Agent_get_top ( struct ABLS_AGENT *agent ) { return 0; }
+guint Agent_get_top ( struct ABLS_AGENT *agent ) { return current_top; }
 gboolean Agent_is_mqtt_local_connected ( struct ABLS_AGENT *agent ) { return FALSE; }
 void Dls_Check_top_horaire ( void ) {}
 void Dls_Stop_top_horaire ( void ) {}
@@ -42,6 +45,16 @@ static void run_plugin ( struct DLS_PLUGIN *plugin )
    g_assert_cmpint ( Dls_data_TRIGGER_get ( run_trigger ), ==, expected_active );
    if (plugin == producer) Dls_data_TRIGGER_set_pulse ( plugin, run_trigger );
    g_assert_cmpint ( Dls_data_TRIGGER_get ( run_trigger ), ==, expected_active );
+   g_assert_cmpint ( Dls_data_TRIGGER_get ( top_trigger ), ==, expected_top );
+ }
+
+static void check_top_cycle ( guint top, gboolean top_during_run )
+ { current_top = top;
+   expected_top = top_during_run;
+   expected_active = FALSE;
+   run_count = 0;
+   Dls_loop();
+   g_assert_cmpuint ( run_count, ==, 3 );
  }
 
 static void check_cycle ( gboolean active_during_run )
@@ -53,8 +66,9 @@ static void check_cycle ( gboolean active_during_run )
  }
 
 int main ( void )
- { struct DLS_TRIGGER trigger = {0};
-   GSList triggers = { .data = &trigger };
+ { struct DLS_TRIGGER trigger = {0}, top_1sec = {0};
+   GSList top_triggers = { .data = &top_1sec };
+   GSList triggers = { .data = &trigger, .next = &top_triggers };
    struct DLS_PLUGIN before = { .is_alias_mapped = TRUE, .is_initialized = TRUE,
                                 .enable = TRUE, .go = run_plugin };
    struct DLS_PLUGIN owner = before, after = before;
@@ -63,12 +77,14 @@ int main ( void )
    GSList middle = { .data = &owner, .next = &last };
    GSList first = { .data = &before, .next = &middle };
    struct DLS_VARS vars = { .Dls_plugins = &first,
-                            .next_top_5hz = 1, .next_top_2hz = 1, .next_top_1sec = 1,
-                            .next_top_2sec = 1, .next_top_5sec = 1, .next_top_10sec = 1,
-                            .next_top_1min = 1, .next_top_10min = 1 };
+                            .sys_top_1sec = &top_1sec,
+                            .next_top_5hz = G_MAXUINT, .next_top_2hz = G_MAXUINT, .next_top_1sec = 1,
+                            .next_top_2sec = G_MAXUINT, .next_top_5sec = G_MAXUINT, .next_top_10sec = G_MAXUINT,
+                            .next_top_1min = G_MAXUINT, .next_top_10min = G_MAXUINT };
    Agent_vars = &vars;
    g_rw_lock_init ( &vars.Dls_plugins_lock );
    run_trigger = &trigger;
+   top_trigger = &top_1sec;
 
    producer = &before;
    message_producer = &after;
@@ -88,6 +104,11 @@ int main ( void )
    g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
    check_cycle ( TRUE );  /* Une demande entre deux tours est visible dès le prochain. */
    check_cycle ( FALSE );
+
+   check_top_cycle ( 1, TRUE );   /* SYS:TOP_1SEC est vu par tous les modules dès le tour où il est dû, */
+   check_top_cycle ( 1, FALSE );  /* retombe au tour suivant,                                           */
+   check_top_cycle ( 11, TRUE );  /* et revient une seconde plus tard.                                  */
+   check_top_cycle ( 11, FALSE );
    g_rw_lock_clear ( &vars.Dls_plugins_lock );
    return 0;
  }

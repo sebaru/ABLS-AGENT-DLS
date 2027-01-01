@@ -61,12 +61,12 @@
     struct DLS_BI *sys_flipflop_1sec;
     struct DLS_BI *sys_flipflop_2sec;
     struct DLS_BI *sys_mqtt_connected;
-    struct DLS_MONO *sys_top_5hz;
-    struct DLS_MONO *sys_top_2hz;
-    struct DLS_MONO *sys_top_1sec;
-    struct DLS_MONO *sys_top_5sec;
-    struct DLS_MONO *sys_top_10sec;
-    struct DLS_MONO *sys_top_1min;
+    struct DLS_TRIGGER *sys_top_5hz;
+    struct DLS_TRIGGER *sys_top_2hz;
+    struct DLS_TRIGGER *sys_top_1sec;
+    struct DLS_TRIGGER *sys_top_5sec;
+    struct DLS_TRIGGER *sys_top_10sec;
+    struct DLS_TRIGGER *sys_top_1min;
 
     struct DLS_AI *sys_bit_par_min;
 

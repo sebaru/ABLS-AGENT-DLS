@@ -410,12 +410,12 @@
        Agent_vars->sys_flipflop_1sec  = Dls_data_BI_lookup   ( "SYS", "FLIPFLOP_1SEC" );
        Agent_vars->sys_flipflop_2sec  = Dls_data_BI_lookup   ( "SYS", "FLIPFLOP_2SEC" );
        Agent_vars->sys_mqtt_connected = Dls_data_BI_lookup   ( "SYS", "MQTT_CONNECTED" );
-       Agent_vars->sys_top_5hz        = Dls_data_MONO_lookup ( "SYS", "TOP_5HZ" );
-       Agent_vars->sys_top_2hz        = Dls_data_MONO_lookup ( "SYS", "TOP_2HZ" );
-       Agent_vars->sys_top_1sec       = Dls_data_MONO_lookup ( "SYS", "TOP_1SEC" );
-       Agent_vars->sys_top_5sec       = Dls_data_MONO_lookup ( "SYS", "TOP_5SEC" );
-       Agent_vars->sys_top_10sec      = Dls_data_MONO_lookup ( "SYS", "TOP_10SEC" );
-       Agent_vars->sys_top_1min       = Dls_data_MONO_lookup ( "SYS", "TOP_1MIN" );
+       Agent_vars->sys_top_5hz        = Dls_data_TRIGGER_lookup ( "SYS", "TOP_5HZ" );
+       Agent_vars->sys_top_2hz        = Dls_data_TRIGGER_lookup ( "SYS", "TOP_2HZ" );
+       Agent_vars->sys_top_1sec       = Dls_data_TRIGGER_lookup ( "SYS", "TOP_1SEC" );
+       Agent_vars->sys_top_5sec       = Dls_data_TRIGGER_lookup ( "SYS", "TOP_5SEC" );
+       Agent_vars->sys_top_10sec      = Dls_data_TRIGGER_lookup ( "SYS", "TOP_10SEC" );
+       Agent_vars->sys_top_1min       = Dls_data_TRIGGER_lookup ( "SYS", "TOP_1MIN" );
        Agent_vars->sys_bit_par_min    = Dls_data_AI_lookup   ( "SYS", "BIT_PAR_MIN" );
      }
 

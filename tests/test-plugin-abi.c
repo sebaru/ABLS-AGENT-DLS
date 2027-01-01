@@ -95,7 +95,7 @@ STUB_CREATE(TEMPO) STUB_CREATE(HORLOGE)
   struct DLS_##type *Dls_data_##type##_lookup ( gchar *tech_id, gchar *acronyme ) \
    { (void)tech_id; (void)acronyme; return NULL; }
 STUB_LOOKUP(BI) STUB_LOOKUP(MONO) STUB_LOOKUP(AI) STUB_LOOKUP(DI)
-STUB_LOOKUP(MESSAGE) STUB_LOOKUP(WATCHDOG)
+STUB_LOOKUP(MESSAGE) STUB_LOOKUP(WATCHDOG) STUB_LOOKUP(TRIGGER)
 #undef STUB_LOOKUP
 
 void Dls_Monitor_stop ( struct DLS_PLUGIN *plugin )
