@@ -100,6 +100,22 @@ int main ( void )
    check_cycle ( TRUE );
    check_cycle ( FALSE );
 
+   g_strlcpy ( owner.tech_id, "TEST", sizeof owner.tech_id );
+   g_strlcpy ( trigger.tech_id, "TEST", sizeof trigger.tech_id );
+   g_strlcpy ( trigger.acronyme, "REQUEST", sizeof trigger.acronyme );
+   JsonNode *command = Json_create();
+   Json_add_string ( command, "from_agent_tech_id", "SMS" );
+   g_assert_true ( Dls_set_trigger_from_mqtt ( command, "TEST", "REQUEST" ) );
+   g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
+   check_cycle ( TRUE );
+   check_cycle ( FALSE );
+   g_assert_false ( Dls_set_trigger_from_mqtt ( command, "TEST", "MISSING" ) );
+   g_assert_false ( Dls_set_trigger_from_mqtt ( command, "SYS", "TOP_1SEC" ) );
+   Json_unref ( command );
+   command = Json_create();
+   g_assert_false ( Dls_set_trigger_from_mqtt ( command, "TEST", "REQUEST" ) );
+   Json_unref ( command );
+
    Dls_data_TRIGGER_set_pulse ( NULL, &trigger );
    g_assert_false ( Dls_data_TRIGGER_get ( &trigger ) );
    check_cycle ( TRUE );  /* Une demande entre deux tours est visible dès le prochain. */
