@@ -502,6 +502,26 @@
     plugin->conso+=Chrono( &tv_avant, &tv_apres );                                                         /* Ajoute la conso */
   }
 /******************************************************************************************************************************/
+/* Dls_set_trigger_from_mqtt: Valide une commande MQTT et prépare l'impulsion du prochain tour global                       */
+/* Entrée: le payload MQTT, le tech_id et l'acronyme du trigger cible                                                        */
+/* Sortie: TRUE si la demande est enregistrée, FALSE si elle est refusée                                                     */
+/******************************************************************************************************************************/
+ static gboolean Dls_set_trigger_from_mqtt ( JsonNode *node, gchar *tech_id, gchar *acronyme )
+  { gchar *from = Json_get_string ( node, "from_agent_tech_id" );
+    if (!String_is_valid_tech_id ( from ) || !String_is_valid_tech_id ( tech_id ) || !String_is_valid_acronyme ( acronyme ))
+     { Info ( __func__, "dls", "SET_TRIGGER", LOG_ERR, "Missing sender or invalid target" ); return FALSE; }
+    if (!strcasecmp ( tech_id, "SYS" ) &&
+        (!strcasecmp ( acronyme, "TOP_5HZ" ) || !strcasecmp ( acronyme, "TOP_2HZ" ) ||
+         !strcasecmp ( acronyme, "TOP_1SEC" ) || !strcasecmp ( acronyme, "TOP_5SEC" ) ||
+         !strcasecmp ( acronyme, "TOP_10SEC" ) || !strcasecmp ( acronyme, "TOP_1MIN" )))
+     { Info ( __func__, "dls", from, LOG_ERR, "TRIGGER '%s:%s' is read-only", tech_id, acronyme ); return FALSE; }
+    struct DLS_TRIGGER *bit = Dls_data_TRIGGER_lookup ( tech_id, acronyme );
+    if (!bit)
+     { Info ( __func__, "dls", from, LOG_ERR, "TRIGGER '%s:%s' not found", tech_id, acronyme ); return FALSE; }
+    Dls_data_TRIGGER_set_pulse ( NULL, bit );
+    return TRUE;
+  }
+/******************************************************************************************************************************/
 /* main: Prend en charge l'agent                                                                                              */
 /* Entrée: argc, argv                                                                                                         */
 /* Sortie: aucune                                                                                                             */
@@ -517,6 +537,7 @@
     Agent_subscribe_mqtt_local ( Agent, "SET_DI/+/+" );
     Agent_subscribe_mqtt_local ( Agent, "SET_WATCHDOG/+/+" );
     Agent_subscribe_mqtt_local ( Agent, "SET_DI_PULSE/+/+" );
+    Agent_subscribe_mqtt_local ( Agent, "SET_TRIGGER/+/+" );
     Agent_subscribe_mqtt_local ( Agent, "SET_CI_PULSE/+/+" );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/REMAP", Agent_get_domain_uuid ( Agent ) );
     Agent_subscribe_mqtt_api   ( Agent, "%s/DLS/RELOAD/+", Agent_get_domain_uuid ( Agent ) );
@@ -579,6 +600,11 @@
                    Dls_data_DI_set_pulse ( NULL, bit );
                  }
               }
+           }
+          else if (Mqtt_topic_is ( mqtt_local_message, 3, "SET_TRIGGER", "+", "+" ))
+           { Dls_set_trigger_from_mqtt ( mqtt_local_message,
+                                        Mqtt_get_topic_lvl ( mqtt_local_message, 1 ),
+                                        Mqtt_get_topic_lvl ( mqtt_local_message, 2 ) );
            }
           else if (Mqtt_topic_is ( mqtt_local_message, 3, "SET_CI_PULSE", "+", "+" ) )
            { gchar *tech_id  = Mqtt_get_topic_lvl ( mqtt_local_message, 1 );
